@@ -8,6 +8,8 @@ import DigitalSignature from './DigitalSignature';
 export default function LetterPreview({
   zoomScale,
   setZoomScale,
+  showHighlights = true,
+  setShowHighlights,
   // Letter Category
   letterCategory = 'penawaran',
   currentLocProgram,
@@ -89,13 +91,29 @@ export default function LetterPreview({
           </button>
         </div>
 
-        <div style={{ height: '18px', width: '1px', background: '#CBD5E1' }}></div>
+        <div className="preview-toolbar-divider"></div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: '#475569' }}>
-          <span style={{ fontWeight: 700, color: '#1E40AF' }}>
+        {setShowHighlights && (
+          <>
+            <button
+              type="button"
+              className={`btn-highlight-toggle ${showHighlights ? 'is-on' : 'is-off'}`}
+              onClick={() => setShowHighlights(!showHighlights)}
+              aria-pressed={showHighlights}
+              title="Tampilkan atau sembunyikan sorotan kuning pada teks dinamis"
+            >
+              <span className="highlight-toggle-dot" aria-hidden="true" />
+              <span>{showHighlights ? 'Sorotan: Aktif' : 'Sorotan: Mati'}</span>
+            </button>
+            <div className="preview-toolbar-divider"></div>
+          </>
+        )}
+
+        <div className="preview-toolbar-meta">
+          <span className="preview-toolbar-program">
             {isOffering ? currentTemplate.name : effectiveProgram}
           </span>
-          <span style={{ color: '#94A3B8' }}>•</span>
+          <span className="preview-toolbar-dot">•</span>
           <span>{isOffering ? '2 Halaman A4' : '1 Halaman A4'}</span>
         </div>
       </div>
@@ -103,7 +121,7 @@ export default function LetterPreview({
       {/* Printable Letter Sheets */}
       <div
         id="printable-letter-container"
-        className="paper-container"
+        className={`paper-container ${showHighlights ? '' : 'highlights-hidden'}`}
         style={{ transform: `scale(${zoomScale})` }}
       >
         {!isOffering ? (
@@ -286,7 +304,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Dengan senang hati kami menawarkan <strong>program pengembangan kompetensi Applied Data Science with AI (RevoU X ITB)</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Dengan senang hati kami menawarkan <strong>program pengembangan kompetensi Applied Data Science with AI (RevoU X ITB)</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -414,7 +432,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin pentingnya peran HR sebagai mitra strategis bisnis serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Sejalan dengan semakin pentingnya peran HR sebagai mitra strategis bisnis serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -448,7 +466,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin pentingnya pengambilan keputusan berbasis data serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Sejalan dengan semakin pentingnya pengambilan keputusan berbasis data serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -482,7 +500,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin kompetitifnya lanskap pemasaran digital serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Sejalan dengan semakin kompetitifnya lanskap pemasaran digital serta pemanfaatan kecerdasan artifisial (AI) dalam meningkatkan produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -516,7 +534,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin pesatnya transformasi digital serta pemanfaatan kecerdasan artifisial (AI) dalam proses pengembangan perangkat lunak, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Sejalan dengan semakin pesatnya transformasi digital serta pemanfaatan kecerdasan artifisial (AI) dalam proses pengembangan perangkat lunak, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -550,7 +568,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin pentingnya pemanfaatan data, kecerdasan artifisial (AI), dan otomatisasi dalam meningkatkan efektivitas pengambilan keputusan serta produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.
+                      Sejalan dengan semakin pentingnya pemanfaatan data, kecerdasan artifisial (AI), dan otomatisasi dalam meningkatkan efektivitas pengambilan keputusan serta produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
                     </p>
 
                     <p className="letter-paragraph">
@@ -584,7 +602,7 @@ export default function LetterPreview({
                     </p>
 
                     <p className="letter-paragraph">
-                      Sejalan dengan semakin pentingnya pemanfaatan data, kecerdasan artifisial (AI), dan otomatisasi dalam meningkatkan efektivitas pengambilan keputusan serta produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu : <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>
+                      Sejalan dengan semakin pentingnya pemanfaatan data, kecerdasan artifisial (AI), dan otomatisasi dalam meningkatkan efektivitas pengambilan keputusan serta produktivitas organisasi, kami dengan senang hati menawarkan <strong>program pengembangan kompetensi</strong> untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <> : <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan></> : '.'}
                     </p>
 
                     <p className="letter-paragraph">

@@ -80,6 +80,9 @@ export default function LetterForm({
 
   // Global actions
   handleDownloadDocx,
+  isDownloading = false,
+  handleOpenGoogleDocs,
+  isExportingGdocs = false,
   handleReset,
 }) {
   const isOffering = letterCategory === 'penawaran';
@@ -100,7 +103,7 @@ export default function LetterForm({
           >
             {isOffering
               ? currentTemplate.badge || 'Aktif'
-              : '📜 LoC Aktif'}
+              : 'LoC Aktif'}
           </span>
         </div>
 
@@ -309,7 +312,7 @@ export default function LetterForm({
                 <button
                   type="button"
                   onClick={setTodayDate}
-                  style={{ fontSize: '0.72rem', color: '#2563EB', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+                  className="btn-inline-link"
                 >
                   Pakai Hari Ini
                 </button>
@@ -425,16 +428,22 @@ export default function LetterForm({
               <span className="badge-tag">Wajib Diisi</span>
             </div>
 
-            <p style={{ fontSize: '0.74rem', color: 'var(--revou-muted)', marginBottom: '0.85rem' }}>
-              ℹ️ Bagian identitas penandatangan (Name, Position, Institution, NPWP, Address) dibuat statis sesuai template resmi. Silakan isi data komitmen di bawah ini:
+            <p className="loc-info-note">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }}>
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+              <span>Bagian identitas penandatangan (Name, Position, Institution, NPWP, Address) dibuat statis sesuai template resmi. Silakan isi data komitmen di bawah ini:</span>
             </p>
 
             <div className="form-group">
-              <label className="form-label">
+              <label htmlFor="loc-institution-input" className="form-label">
                 <span>Nama Perusahaan (declare that ...)</span>
                 <span className="helper">Contoh: PT ABC</span>
               </label>
               <input
+                id="loc-institution-input"
                 type="text"
                 className="form-input"
                 placeholder="Contoh: PT ABC"
@@ -444,11 +453,12 @@ export default function LetterForm({
             </div>
 
             <div className="form-group">
-              <label className="form-label">
+              <label htmlFor="loc-applicants-input" className="form-label">
                 <span>Nama Peserta (Applicant/s)</span>
                 <span className="helper">Tulis 1 nama per baris (akan otomatis bernomor)</span>
               </label>
               <textarea
+                id="loc-applicants-input"
                 className="form-input"
                 rows={3}
                 placeholder="1. Zakki&#10;2. Pita"
@@ -459,11 +469,12 @@ export default function LetterForm({
             </div>
 
             <div className="form-group">
-              <label className="form-label">
+              <label htmlFor="loc-tuition-input" className="form-label">
                 <span>Total Biaya Pendaftaran (Tuition)</span>
                 <span className="helper">Contoh: IDR 25,500,000</span>
               </label>
               <input
+                id="loc-tuition-input"
                 type="text"
                 className="form-input"
                 placeholder="Contoh: IDR 25,500,000"
@@ -473,11 +484,12 @@ export default function LetterForm({
             </div>
 
             <div className="form-group">
-              <label className="form-label">
+              <label htmlFor="loc-batch-input" className="form-label">
                 <span>Jadwal / Tanggal Batch (Batch Date)</span>
                 <span className="helper">Contoh: 22 February 2027</span>
               </label>
               <input
+                id="loc-batch-input"
                 type="text"
                 className="form-input"
                 placeholder="Contoh: 22 February 2027"
@@ -487,14 +499,15 @@ export default function LetterForm({
             </div>
 
             <div className="form-group">
-              <label className="form-label">
+              <label htmlFor="loc-place-input" className="form-label">
                 <span>Tempat / Kota (Place)</span>
-                <span className="helper">Contoh: (Place) atau Jakarta</span>
+                <span className="helper">Contoh: Jakarta atau Place</span>
               </label>
               <input
+                id="loc-place-input"
                 type="text"
                 className="form-input"
-                placeholder="Contoh: (Place)"
+                placeholder="Contoh: Jakarta"
                 value={locPlace}
                 onChange={(e) => setLocPlace(e.target.value)}
               />
@@ -503,27 +516,65 @@ export default function LetterForm({
         </>
       )}
 
-      {/* Action Buttons: Unduh DOCX & Reset */}
+      {/* Action Buttons: Unduh DOCX, Google Docs & Reset */}
       <div className="section-card" style={{ textAlign: 'center' }}>
         <button
           type="button"
-          className="btn btn-secondary"
-          style={{ width: '100%', padding: '0.65rem', fontSize: '0.88rem' }}
+          className="btn btn-primary"
+          style={{ width: '100%', padding: '0.7rem', fontSize: '0.88rem' }}
           onClick={handleDownloadDocx}
+          disabled={isDownloading || isExportingGdocs}
         >
-          {isOffering
-            ? '📥 Unduh Format .DOCX (Surat Penawaran)'
-            : '📥 Unduh Format .DOCX (Letter of Commitment)'}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>
+            {isDownloading
+              ? 'Menyiapkan dokumen .DOCX...'
+              : isOffering
+                ? 'Unduh Format .DOCX (Surat Penawaran)'
+                : 'Unduh Format .DOCX (Letter of Commitment)'}
+          </span>
         </button>
 
-        <div style={{ marginTop: '0.65rem' }}>
+        {handleOpenGoogleDocs && (
+          <div style={{ marginTop: '0.6rem' }}>
+            <button
+              type="button"
+              className="btn btn-gdocs"
+              style={{ width: '100%', padding: '0.65rem', fontSize: '0.84rem' }}
+              onClick={handleOpenGoogleDocs}
+              disabled={isExportingGdocs || isDownloading}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+              </svg>
+              <span>
+                {isExportingGdocs
+                  ? 'Mengunggah ke Google Docs...'
+                  : 'Buka Langsung di Google Docs'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        <div style={{ marginTop: '0.6rem' }}>
           <button
             type="button"
             className="btn btn-secondary"
             style={{ width: '100%', fontSize: '0.78rem' }}
             onClick={handleReset}
           >
-            🔄 Reset ke Default ({isOffering ? currentTemplate.name : currentLocProgram?.name || 'LoC'})
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10" />
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+            <span>Reset ke Default ({isOffering ? currentTemplate.name : currentLocProgram?.name || 'LoC'})</span>
           </button>
         </div>
       </div>

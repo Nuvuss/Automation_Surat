@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useId, useSyncExternalStore } from 'react';
+import React, { useState, useId, useRef, useEffect, useSyncExternalStore } from 'react';
 import {
   TEMPLATES,
   OFFERING_PROGRAMS,
@@ -10,13 +10,14 @@ import {
   INDO_MONTHS,
   emptySubscribe,
   getClientTodayString,
+  parseLetterDateMonthYear,
 } from '@/config/templates';
 import AppHeader from '@/components/AppHeader';
 import LetterForm from '@/components/LetterForm';
 import LetterPreview from '@/components/LetterPreview';
 import GoogleDocsModal from '@/components/GoogleDocsModal';
-import { generatePlainText, generateGoogleDocsHtml } from '@/lib/html-generator';
-import { downloadDocx, downloadLocDocx } from '@/lib/docx-generator';
+import { downloadDocx, downloadLocDocx, buildPenawaranDocx, buildLocDocx } from '@/lib/docx-generator';
+import { exportBlobToGoogleDocs } from '@/lib/google-docs-exporter';
 
 export default function SuratPenawaranGenerator() {
   const templateSelectId = useId();
@@ -101,7 +102,30 @@ export default function SuratPenawaranGenerator() {
 
   // UI state
   const [zoomScale, setZoomScale] = useState(0.88);
+  const [showHighlights, setShowHighlights] = useState(true);
   const [showGdocsModal, setShowGdocsModal] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [isExportingGdocs, setIsExportingGdocs] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (message, type = 'success', actionUrl = null, actionLabel = null) => {
+    setToast({ message, type, actionUrl, actionLabel });
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, actionUrl ? 8000 : 3500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Theme state: 'light' or 'dark'
   const [theme, setTheme] = useState('light');
@@ -168,12 +192,13 @@ export default function SuratPenawaranGenerator() {
   const effectiveRole = roleOption === 'Custom' ? (customRole.trim() || 'Management') : roleOption;
   const effectiveCompany = companyName.trim() || '[Nama Perusahaan]';
   const effectiveLocation = locationOption === 'Custom' ? (customLocation.trim() || 'di tempat') : locationOption;
-  const effectiveEmployee = employeeName.trim() || (
-    templateType === 'binus' ? 'Pak Hendra Permana' :
-      (templateType === 'hr' || templateType === 'fsda' || templateType === 'fsdm' || templateType === 'fsse') ? 'Yudithia Aprilinda' :
-        templateType === 'itb_ds' ? 'Nanik Ambar Suharyanti' : '______'
+  const effectiveEmployee = employeeName.trim();
+  const { romanMonth: letterRomanMonth, year: letterYear } = parseLetterDateMonthYear(
+    letterDate,
+    clientRomanMonth,
+    clientYear
   );
-  const effectiveLetterNumber = `${(letterSeq || '01').trim()}/SP/ADM/${clientRomanMonth}/${clientYear}`;
+  const effectiveLetterNumber = `${(letterSeq || '01').trim()}/SP/ADM/${letterRomanMonth}/${letterYear}`;
   const fullPromoPrice = additionalNote.trim()
     ? `${promoPrice.trim()} ${additionalNote.trim()}`
     : promoPrice.trim();
@@ -190,6 +215,7 @@ export default function SuratPenawaranGenerator() {
   const handleReset = () => {
     if (letterCategory === 'penawaran') {
       handleTemplateChange(templateType);
+      showToast(`Form dikembalikan ke default (${currentTemplate.name}).`, 'info');
     } else {
       setLocApproverName(DEFAULT_LOC_DATA.approverName);
       setLocApproverPosition(DEFAULT_LOC_DATA.approverPosition);
@@ -200,6 +226,7 @@ export default function SuratPenawaranGenerator() {
       setLocTuition(DEFAULT_LOC_DATA.tuitionAmount);
       setLocBatchDate(DEFAULT_LOC_DATA.batchDate);
       setLocPlace(DEFAULT_LOC_DATA.place);
+      showToast('Form LoC dikembalikan ke default.', 'info');
     }
   };
 
@@ -224,54 +251,75 @@ export default function SuratPenawaranGenerator() {
     signerTitle,
   };
 
-  // Google Docs Export Handler
+  // Direct Google Docs Export via Google Drive API (auto-converts .docx to Google Docs)
   const handleOpenGoogleDocs = async () => {
+    if (isExportingGdocs) return;
+    setIsExportingGdocs(true);
     try {
-      window.open('https://docs.google.com/document/create', '_blank');
-    } catch (e) {
-      console.warn('Browser blocked popup:', e);
-    }
+      const built = letterCategory === 'penawaran'
+        ? await buildPenawaranDocx(documentPayload)
+        : await buildLocDocx({
+          approverName: locApproverName,
+          approverPosition: locApproverPosition,
+          institutionName: locInstitutionName,
+          npwp: locNpwp,
+          address: locAddress,
+          applicants: locApplicantsText,
+          tuitionAmount: locTuition,
+          programName: currentLocProgram.name,
+          batchDate: locBatchDate,
+          place: locPlace,
+        });
 
-    const plainText = generatePlainText(documentPayload);
-    const styledHtml = generateGoogleDocsHtml(documentPayload);
-
-    try {
-      if (typeof window !== 'undefined' && navigator.clipboard && window.ClipboardItem) {
-        const textBlob = new Blob([plainText], { type: 'text/plain' });
-        const htmlBlob = new Blob([styledHtml], { type: 'text/html' });
-        await navigator.clipboard.write([
-          new window.ClipboardItem({
-            'text/plain': textBlob,
-            'text/html': htmlBlob,
-          })
-        ]);
-      } else {
-        await navigator.clipboard.writeText(plainText);
+      if (!built?.ok) {
+        showToast(built?.error || 'Gagal menyiapkan dokumen untuk Google Docs.', 'error');
+        return;
       }
-    } catch {
-      navigator.clipboard.writeText(plainText);
-    }
 
-    setShowGdocsModal(true);
+      const exported = await exportBlobToGoogleDocs(built.blob, built.filename);
+      if (!exported?.ok) {
+        showToast(exported?.error || 'Gagal membuka dokumen di Google Docs.', 'error');
+        return;
+      }
+
+      const opened = window.open(exported.url, '_blank', 'noopener,noreferrer');
+      if (opened) {
+        showToast(`Dokumen "${exported.name}" dibuka di Google Docs.`, 'success', exported.url, 'Buka lagi');
+      } else {
+        showToast(`Dokumen siap di Google Docs (popup diblokir).`, 'info', exported.url, 'Buka Google Docs');
+      }
+    } finally {
+      setIsExportingGdocs(false);
+    }
   };
 
   // Direct download in authentic Microsoft Word .DOCX format
   const handleDownloadDocx = async () => {
-    if (letterCategory === 'penawaran') {
-      await downloadDocx(documentPayload);
-    } else {
-      await downloadLocDocx({
-        approverName: locApproverName,
-        approverPosition: locApproverPosition,
-        institutionName: locInstitutionName,
-        npwp: locNpwp,
-        address: locAddress,
-        applicants: locApplicantsText,
-        tuitionAmount: locTuition,
-        programName: currentLocProgram.name,
-        batchDate: locBatchDate,
-        place: locPlace,
-      });
+    if (isDownloading) return;
+    setIsDownloading(true);
+    try {
+      const result = letterCategory === 'penawaran'
+        ? await downloadDocx(documentPayload)
+        : await downloadLocDocx({
+          approverName: locApproverName,
+          approverPosition: locApproverPosition,
+          institutionName: locInstitutionName,
+          npwp: locNpwp,
+          address: locAddress,
+          applicants: locApplicantsText,
+          tuitionAmount: locTuition,
+          programName: currentLocProgram.name,
+          batchDate: locBatchDate,
+          place: locPlace,
+        });
+
+      if (result?.ok) {
+        showToast(`Berhasil mengunduh ${result.filename}`, 'success');
+      } else {
+        showToast(result?.error || 'Gagal mengunduh file .DOCX.', 'error');
+      }
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -282,6 +330,9 @@ export default function SuratPenawaranGenerator() {
         theme={theme}
         toggleTheme={toggleTheme}
         handleDownloadDocx={handleDownloadDocx}
+        isDownloading={isDownloading}
+        handleOpenGoogleDocs={handleOpenGoogleDocs}
+        isExportingGdocs={isExportingGdocs}
         letterCategory={letterCategory}
       />
 
@@ -365,6 +416,9 @@ export default function SuratPenawaranGenerator() {
 
           // Global actions
           handleDownloadDocx={handleDownloadDocx}
+          isDownloading={isDownloading}
+          handleOpenGoogleDocs={handleOpenGoogleDocs}
+          isExportingGdocs={isExportingGdocs}
           handleReset={handleReset}
         />
 
@@ -372,6 +426,8 @@ export default function SuratPenawaranGenerator() {
         <LetterPreview
           zoomScale={zoomScale}
           setZoomScale={setZoomScale}
+          showHighlights={showHighlights}
+          setShowHighlights={setShowHighlights}
 
           // Letter Category & LoC
           letterCategory={letterCategory}
@@ -415,6 +471,28 @@ export default function SuratPenawaranGenerator() {
         effectiveCompany={effectiveCompany}
         handleDownloadDocx={handleDownloadDocx}
       />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`app-toast app-toast-${toast.type} no-print`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="app-toast-dot" aria-hidden="true" />
+          <span className="app-toast-message">{toast.message}</span>
+          {toast.actionUrl && (
+            <a
+              href={toast.actionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="app-toast-link"
+            >
+              {toast.actionLabel || 'Buka'}
+            </a>
+          )}
+        </div>
+      )}
     </>
   );
 }

@@ -63,6 +63,61 @@ export function getClientTodayString() {
   return `Jakarta, ${day} ${monthName} ${year}`;
 }
 
+const MONTH_NAME_MAP = {
+  januari: 0, january: 0, jan: 0,
+  februari: 1, february: 1, feb: 1,
+  maret: 2, march: 2, mar: 2,
+  april: 3, apr: 3,
+  mei: 4, may: 4,
+  juni: 5, june: 5, jun: 5,
+  juli: 6, july: 6, jul: 6,
+  agustus: 7, august: 7, agu: 7, ags: 7, aug: 7,
+  september: 8, sep: 8, sept: 8,
+  oktober: 9, october: 9, okt: 9, oct: 9,
+  november: 10, nov: 10,
+  desember: 11, december: 11, des: 11, dec: 11,
+};
+
+/**
+ * Extracts Roman month and 4-digit year from a free-text letter date
+ * (e.g., "Jakarta, 5 Januari 2027", "23 February 2027", "15/03/2027").
+ */
+export function parseLetterDateMonthYear(dateStr, fallbackRomanMonth, fallbackYear) {
+  if (typeof dateStr !== 'string' || !dateStr.trim()) {
+    return { romanMonth: fallbackRomanMonth, year: fallbackYear };
+  }
+
+  const trimmed = dateStr.trim();
+  const yearMatch = trimmed.match(/\b(19\d{2}|20\d{2})\b/);
+  const year = yearMatch ? yearMatch[1] : fallbackYear;
+
+  let monthIndex = -1;
+  const words = trimmed.toLowerCase().match(/[a-z]+/g) || [];
+  for (const word of words) {
+    if (Object.prototype.hasOwnProperty.call(MONTH_NAME_MAP, word)) {
+      monthIndex = MONTH_NAME_MAP[word];
+      break;
+    }
+  }
+
+  if (monthIndex === -1) {
+    // Fallback for numeric dates: DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD
+    const isoMatch = trimmed.match(/\b(?:19|20)\d{2}[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b/);
+    const dmyMatch = trimmed.match(/\b(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](?:19|20)\d{2}\b/);
+    if (isoMatch) {
+      monthIndex = parseInt(isoMatch[1], 10) - 1;
+    } else if (dmyMatch) {
+      monthIndex = parseInt(dmyMatch[2], 10) - 1;
+    }
+  }
+
+  const romanMonth = monthIndex >= 0 && monthIndex < 12
+    ? ROMAN_MONTHS[monthIndex]
+    : fallbackRomanMonth;
+
+  return { romanMonth, year };
+}
+
 // Template definitions for all supported RevoU programs
 export const TEMPLATES = {
   itb: {

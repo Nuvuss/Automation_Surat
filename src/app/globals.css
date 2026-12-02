@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&display=swap');
-
 :root {
   --revou-yellow: #FFE500;
   --revou-yellow-hover: #F2D800;
@@ -150,16 +148,25 @@ body {
   font-family: inherit;
 }
 
+.btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
 .btn-primary {
   background: var(--revou-yellow);
-  color: #000000;
+  color: #0F172A;
   border-color: #E6CE00;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(234, 179, 8, 0.22);
 }
 
 .btn-primary:hover {
   background: var(--revou-yellow-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(255, 230, 0, 0.35);
+  box-shadow: 0 4px 12px rgba(234, 179, 8, 0.35);
 }
 
 .btn-secondary {
@@ -206,9 +213,10 @@ body {
 }
 
 .theme-toggle-icon {
-  display: inline-block;
-  font-size: 1rem;
-  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .btn-theme-toggle:hover .theme-toggle-icon {
@@ -283,13 +291,6 @@ body {
   font-size: 24px;
 }
 
-.signature-svg {
-  width: 140px;
-  height: 52px;
-  display: block;
-  margin-bottom: -10px;
-}
-
 /* Layout Container */
 .app-container {
   display: grid;
@@ -336,16 +337,44 @@ body {
 }
 
 .section-card.primary-card {
-  border-color: #FDE047;
-  background: linear-gradient(180deg, rgba(254, 240, 138, 0.08) 0%, var(--card-bg) 100%);
-  box-shadow: 0 4px 14px rgba(250, 204, 21, 0.12);
+  border-color: var(--card-border);
+  background: var(--card-bg);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-/* Card 0: University Partnership Card */
+/* Card 0: Letter & Program Selector Card */
 .university-card {
-  border-color: #3B82F6 !important;
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.08) 0%, var(--card-bg) 100%) !important;
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+  border-color: var(--card-border);
+  background: var(--card-bg);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.btn-inline-link {
+  font-size: 0.72rem;
+  color: #1D4ED8;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0;
+}
+
+.btn-inline-link:hover {
+  text-decoration: underline;
+}
+
+[data-theme="dark"] .btn-inline-link {
+  color: #93C5FD;
+}
+
+.loc-info-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--revou-muted);
+  margin-bottom: 0.85rem;
 }
 
 .program-indicator-pill {
@@ -878,6 +907,151 @@ input:checked+.slider:before {
 .scale-btn:hover {
   background: var(--revou-bg);
   border-color: #EAB308;
+}
+
+.preview-toolbar-divider {
+  height: 18px;
+  width: 1px;
+  background: #CBD5E1;
+}
+
+[data-theme="dark"] .preview-toolbar-divider {
+  background: #334155;
+}
+
+.preview-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+[data-theme="dark"] .preview-toolbar-meta {
+  color: #CBD5E1;
+}
+
+.preview-toolbar-program {
+  font-weight: 700;
+  color: #1E40AF;
+}
+
+[data-theme="dark"] .preview-toolbar-program {
+  color: #93C5FD;
+}
+
+.preview-toolbar-dot {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .preview-toolbar-dot {
+  color: #64748B;
+}
+
+/* Highlight Toggle Pill in Preview Toolbar */
+.btn-highlight-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--card-border);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: inherit;
+}
+
+.btn-highlight-toggle.is-on {
+  background: #FEF9C3;
+  border-color: #FACC15;
+  color: #854D0E;
+}
+
+[data-theme="dark"] .btn-highlight-toggle.is-on {
+  background: #3B3209;
+  border-color: #CA8A04;
+  color: #FEF08A;
+}
+
+.btn-highlight-toggle.is-off {
+  background: var(--card-bg);
+  border-color: var(--card-border);
+  color: var(--revou-muted);
+}
+
+.highlight-toggle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94A3B8;
+  transition: background-color 0.2s ease;
+}
+
+.btn-highlight-toggle.is-on .highlight-toggle-dot {
+  background: #EAB308;
+}
+
+/* Hide yellow highlight when toggle is turned off */
+.highlights-hidden .hl-active,
+.highlights-hidden .hl-dynamic {
+  background-color: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
+
+/* Toast Notification */
+.app-toast {
+  position: fixed;
+  bottom: 1.25rem;
+  right: 1.25rem;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 420px;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: #0F172A;
+  color: #F8FAFC;
+  border: 1px solid #334155;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  font-size: 0.8rem;
+  font-weight: 500;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.app-toast-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #FFE500;
+}
+
+.app-toast-success .app-toast-dot {
+  background: #34D399;
+}
+
+.app-toast-error .app-toast-dot {
+  background: #F87171;
+}
+
+.app-toast-message {
+  word-break: break-word;
+}
+
+.app-toast-link {
+  color: #FFE500;
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.app-toast-link:hover {
+  color: #FEF08A;
 }
 
 /* A4 Sheet Rendering */

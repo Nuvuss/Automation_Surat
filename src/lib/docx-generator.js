@@ -1,7 +1,32 @@
 /**
- * Generates and triggers download of the official 2-page Microsoft Word (.docx) document
+ * Sanitizes a dynamic string segment for safe cross-platform filenames
  */
-export async function downloadDocx({
+export function sanitizeFilenamePart(value, fallback = 'Dokumen') {
+  const cleaned = String(value || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+/**
+ * Helper to trigger browser download for a generated Blob
+ */
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Generates the official 2-page Microsoft Word (.docx) Blob for Surat Penawaran
+ */
+export async function buildPenawaranDocx({
   templateType,
   currentTemplate,
   letterDate,
@@ -329,9 +354,13 @@ export async function downloadDocx({
             new TextRun({ text: 'program pengembangan kompetensi Applied Data Science with AI (RevoU X ITB)', bold: true, size: 22 }),
             new TextRun({ text: ' untuk dipertimbangkan oleh ', size: 22 }),
             new TextRun({ text: effectiveCompany, bold: true, size: 22 }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({ text: effectiveEmployee, bold: true, size: 22 }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({ text: effectiveEmployee, bold: true, size: 22 }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -683,13 +712,17 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -869,13 +902,17 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -1062,13 +1099,17 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -1261,13 +1302,17 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -1490,13 +1535,17 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
-            new TextRun({ text: '.', size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -1683,12 +1732,16 @@ export async function downloadDocx({
               bold: true,
               size: 22,
             }),
-            new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu : ', size: 22 }),
-            new TextRun({
-              text: effectiveEmployee,
-              bold: true,
-              size: 22,
-            }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu : ', size: 22 }),
+              new TextRun({
+                text: effectiveEmployee,
+                bold: true,
+                size: 22,
+              }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
           ],
         }),
         new Paragraph({
@@ -2091,23 +2144,29 @@ export async function downloadDocx({
     });
 
     const blob = await Packer.toBlob(doc);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Surat_Penawaran_${templateType.toUpperCase()}_${effectiveCompany.replace(/\s+/g, '_')}.docx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const safeCompany = sanitizeFilenamePart(effectiveCompany, 'Perusahaan');
+    const filename = `Surat_Penawaran_${templateType.toUpperCase()}_${safeCompany}.docx`;
+    return { ok: true, blob, filename };
   } catch (err) {
     console.error('Error generating docx:', err);
+    return { ok: false, error: err?.message || 'Gagal membuat file .DOCX' };
   }
 }
 
 /**
- * Generates and triggers download of the Letter of Commitment (.docx) document
+ * Generates and triggers download of the official 2-page Microsoft Word (.docx) document
  */
-export async function downloadLocDocx({
+export async function downloadDocx(payload) {
+  const result = await buildPenawaranDocx(payload);
+  if (!result.ok) return result;
+  triggerBlobDownload(result.blob, result.filename);
+  return { ok: true, filename: result.filename };
+}
+
+/**
+ * Generates the Letter of Commitment (.docx) Blob
+ */
+export async function buildLocDocx({
   approverName,
   approverPosition,
   institutionName,
@@ -2376,16 +2435,22 @@ export async function downloadLocDocx({
     });
 
     const blob = await Packer.toBlob(doc);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Letter_of_Commitment_${effectiveInstitution.replace(/\s+/g, '_')}_${effectiveProgram.replace(/[^a-zA-Z0-9]+/g, '_')}.docx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const safeInstitution = sanitizeFilenamePart(effectiveInstitution, 'Perusahaan');
+    const safeProgram = sanitizeFilenamePart(effectiveProgram, 'Program');
+    const filename = `Letter_of_Commitment_${safeInstitution}_${safeProgram}.docx`;
+    return { ok: true, blob, filename };
   } catch (err) {
     console.error('Error generating LoC docx:', err);
+    return { ok: false, error: err?.message || 'Gagal membuat file LoC .DOCX' };
   }
+}
 
+/**
+ * Generates and triggers download of the Letter of Commitment (.docx) document
+ */
+export async function downloadLocDocx(payload) {
+  const result = await buildLocDocx(payload);
+  if (!result.ok) return result;
+  triggerBlobDownload(result.blob, result.filename);
+  return { ok: true, filename: result.filename };
 }
