@@ -1,0 +1,597 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import TrafficChart from '@/components/dashboard/TrafficChart';
+import styles from './dashboard.module.css';
+
+const RANGE_TABS = [
+  { id: 'daily', label: 'Daily', desc: 'Aktivitas hari ini (00:00 – jam berjalan WIB)' },
+  { id: 'weekly', label: 'Weekly', desc: 'Aktivitas 7 hari terakhir (WIB)' },
+  { id: 'monthly', label: 'Monthly', desc: 'Aktivitas 30 hari terakhir (WIB)' },
+  { id: 'all', label: 'All', desc: 'Seluruh riwayat sejak awal' },
+];
+
+function formatWibTimestamp(isoString) {
+  try {
+    return (
+      new Date(isoString).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }) + ' WIB'
+    );
+  } catch {
+    return isoString;
+  }
+}
+
+export default function DashboardPage() {
+  const [theme, setTheme] = useState('light');
+  const [range, setRange] = useState('weekly');
+  const [program, setProgram] = useState('all');
+
+  // History table filters & pagination
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyCategory, setHistoryCategory] = useState('all');
+  const [historyWon, setHistoryWon] = useState('all');
+  const [historyPeriod, setHistoryPeriod] = useState('all');
+  const [historySearch, setHistorySearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  const [data, setData] = useState({
+    configured: true,
+    kpis: { total: 0, penawaran: 0, loc: 0, won: 0, avgLabel: '0 / hari', peakLabel: 'Puncak: belum ada data' },
+    buckets: [],
+    topLetters: [],
+    history: { rows: [], total: 0, page: 1, totalPages: 1 },
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem('revou-theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const initialTheme = savedTheme || (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', initialTheme);
+      requestAnimationFrame(() => setTheme(initialTheme));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    try {
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      localStorage.setItem('revou-theme', nextTheme);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(historySearch);
+      setHistoryPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [historySearch]);
+
+  const fetchAnalytics = useCallback(async (signal) => {
+    setErrorMsg('');
+    try {
+      const params = new URLSearchParams({
+        range,
+        program,
+        historyPage: String(historyPage),
+        historyCategory,
+        historyWon,
+        historyPeriod,
+        historySearch: debouncedSearch,
+      });
+      const res = await fetch(`/api/analytics?${params.toString()}`, {
+        cache: 'no-store',
+        signal,
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || 'Gagal memuat data dashboard.');
+      }
+      setData(json);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setErrorMsg(err?.message || 'Gagal memuat data dashboard.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        setIsLoading(true);
+        fetchAnalytics(controller.signal);
+      }
+    });
+    return () => controller.abort();
+  }, [fetchAnalytics]);
+
+  const handleRefresh = () => {
+    setIsLoading(true);
+    fetchAnalytics();
+  };
+
+  const handleToggleWon = async (row) => {
+    if (updatingId === row.id) return;
+    const nextWon = !row.isClosedWon;
+    setUpdatingId(row.id);
+
+    // Optimistic update
+    setData((prev) => ({
+      ...prev,
+      history: {
+        ...prev.history,
+        rows: prev.history.rows.map((r) => (r.id === row.id ? { ...r, isClosedWon: nextWon } : r)),
+      },
+    }));
+
+    try {
+      const res = await fetch(`/api/track/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isClosedWon: nextWon }),
+      });
+      if (!res.ok) {
+        throw new Error('Gagal menyimpan status Closed Won.');
+      }
+      fetchAnalytics();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal memperbarui status.');
+      // Rollback
+      setData((prev) => ({
+        ...prev,
+        history: {
+          ...prev.history,
+          rows: prev.history.rows.map((r) => (r.id === row.id ? { ...r, isClosedWon: !nextWon } : r)),
+        },
+      }));
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const { kpis, buckets, topLetters, history } = data;
+  const pPct = kpis.total ? Math.round((kpis.penawaran / kpis.total) * 100) : 0;
+  const lPct = kpis.total ? 100 - pPct : 0;
+  const wonPct = kpis.total ? Math.round((kpis.won / kpis.total) * 100) : 0;
+  const maxRankCount = topLetters[0]?.count || 1;
+  const activeRangeDesc = RANGE_TABS.find((t) => t.id === range)?.desc || '';
+  const showFrom = history.total ? (history.page - 1) * 10 + 1 : 0;
+  const showTo = Math.min(history.total, history.page * 10);
+
+  return (
+    <div className={styles.page}>
+      <header className="app-header">
+        <div className="brand-wrapper">
+          <Image
+            src="/revou-logo.png"
+            alt="Logo RevoU"
+            width={40}
+            height={40}
+            style={{ borderRadius: '50%', objectFit: 'contain', boxShadow: '0 2px 6px rgba(0,0,0,0.1)' }}
+            priority
+          />
+          <div className="brand-title-group">
+            <h1>Dashboard Tracking Surat</h1>
+            <p>Rekap unduhan .DOCX &amp; Google Docs · Zona Waktu WIB</p>
+          </div>
+        </div>
+
+        <div className="header-actions">
+          <button
+            type="button"
+            className="btn-theme-toggle"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+            aria-pressed={theme === 'dark'}
+          >
+            <span className="theme-toggle-icon" aria-hidden="true">
+              {theme === 'dark' ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="5" />
+                  <line x1="12" y1="1" x2="12" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="23" />
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                  <line x1="1" y1="12" x2="3" y2="12" />
+                  <line x1="21" y1="12" x2="23" y2="12" />
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </span>
+            <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleRefresh}
+            disabled={isLoading}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10" />
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
+            <span>{isLoading ? 'Memuat...' : 'Refresh'}</span>
+          </button>
+
+          <Link href="/" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            <span>Generator Surat</span>
+          </Link>
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        {!data.configured && (
+          <div className={styles.setupBanner}>
+            <strong>Supabase belum dikonfigurasi.</strong> Tambahkan <code>SUPABASE_URL</code> dan{' '}
+            <code>SUPABASE_SERVICE_ROLE_KEY</code> pada <code>.env.local</code> (atau Environment Variables di Vercel),
+            lalu jalankan query pada <code>supabase/schema.sql</code> di Supabase SQL Editor.
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className={styles.setupBanner} role="alert">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Global Period Tabs */}
+        <section className={`${styles.toolbarRow} ${styles.stagger}`} style={{ animationDelay: '0ms' }}>
+          <div className={styles.segmented} role="tablist" aria-label="Rentang Traffic">
+            {RANGE_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={range === t.id}
+                onClick={() => setRange(t.id)}
+                className={`${styles.tabBtn} ${range === t.id ? styles.tabBtnActive : ''}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <span className={styles.mutedText}>{activeRangeDesc}</span>
+        </section>
+
+        {/* 4 KPI Cards */}
+        <section className={styles.kpiGrid}>
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '40ms' }}>
+            <div className={styles.kpiLabel}>Total Surat Didownload</div>
+            <div className={styles.kpiValueRow}>
+              <span className={styles.kpiValue}>{kpis.total}</span>
+              <span className={styles.kpiPill}>{kpis.avgLabel}</span>
+            </div>
+            <div className={styles.kpiSub}>{kpis.peakLabel}</div>
+          </div>
+
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '80ms' }}>
+            <div className={styles.kpiLabel}>
+              <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
+              Surat Penawaran
+            </div>
+            <div className={styles.kpiValueRow}>
+              <span className={styles.kpiValue}>{kpis.penawaran}</span>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-penawaran)' }}>{pPct}%</span>
+            </div>
+            <div className={styles.kpiSub}>8 template offering</div>
+          </div>
+
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '120ms' }}>
+            <div className={styles.kpiLabel}>
+              <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
+              Surat LoC
+            </div>
+            <div className={styles.kpiValueRow}>
+              <span className={styles.kpiValue}>{kpis.loc}</span>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-loc)' }}>{lPct}%</span>
+            </div>
+            <div className={styles.kpiSub}>9 program LoC</div>
+          </div>
+
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '160ms' }}>
+            <div className={styles.kpiLabel}>
+              <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
+              Closed Won
+            </div>
+            <div className={styles.kpiValueRow}>
+              <span className={styles.kpiValue}>{kpis.won}</span>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-won)' }}>{wonPct}% conv.</span>
+            </div>
+            <div className={styles.kpiSub}>Dari bookmark history</div>
+          </div>
+        </section>
+
+        {/* Traffic Trend Chart */}
+        <TrafficChart buckets={buckets} program={program} onProgramChange={setProgram} />
+
+        {/* Most Used Features + Top Jenis Surat */}
+        <section className={styles.splitGrid}>
+          <div className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '200ms' }}>
+            <h2 className={styles.sectionTitle}>Most Used Features</h2>
+            <p className={styles.mutedText}>100% Stacked Comparison: Penawaran vs LoC</p>
+
+            <div style={{ marginTop: '1rem' }}>
+              <div className={styles.stackedTrack}>
+                <div style={{ width: `${kpis.total ? pPct : 50}%`, background: 'var(--c-penawaran)', transition: 'width 0.3s ease' }} />
+                <div style={{ width: `${kpis.total ? lPct : 50}%`, background: 'var(--c-loc)', transition: 'width 0.3s ease' }} />
+              </div>
+
+              <div className={styles.featureList}>
+                <div className={styles.featureItem}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    <span style={{ width: 12, height: 12, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
+                    <div>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Surat Penawaran</div>
+                      <div className={styles.mutedText}>Offering Programs</div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{kpis.penawaran}</div>
+                    <div className={styles.mutedText}>{pPct}% dari total</div>
+                  </div>
+                </div>
+
+                <div className={styles.featureItem}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    <span style={{ width: 12, height: 12, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
+                    <div>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Surat LoC</div>
+                      <div className={styles.mutedText}>Letter of Commitment</div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{kpis.loc}</div>
+                    <div className={styles.mutedText}>{lPct}% dari total</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '240ms' }}>
+            <div className={styles.toolbarRow}>
+              <div>
+                <h2 className={styles.sectionTitle}>Top Jenis Surat yang Didownload</h2>
+                <p className={styles.mutedText}>Peringkat berdasarkan (kategori, program)</p>
+              </div>
+              <span className={styles.kpiPill}>Top 6</span>
+            </div>
+
+            <div className={styles.rankList}>
+              {topLetters.length === 0 ? (
+                <div className={styles.mutedText} style={{ padding: '1.75rem 0', textAlign: 'center' }}>
+                  Belum ada data pada periode ini.
+                </div>
+              ) : (
+                topLetters.map((item, idx) => {
+                  const pct = Math.round((item.count / maxRankCount) * 100);
+                  const isPenawaran = item.category === 'penawaran';
+                  const colorVar = isPenawaran ? 'var(--c-penawaran)' : 'var(--c-loc)';
+                  return (
+                    <div key={`${item.category}::${item.type}`}>
+                      <div className={styles.rankHeader}>
+                        <div className={styles.rankLeft}>
+                          <span className={styles.mutedText} style={{ width: 20 }}>#{idx + 1}</span>
+                          <span
+                            style={{
+                              padding: '0.1rem 0.45rem',
+                              borderRadius: 6,
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              border: `1px solid ${colorVar}`,
+                              color: colorVar,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isPenawaran ? 'Penawaran' : 'LoC'}
+                          </span>
+                          <span className={styles.rankName}>{item.name}</span>
+                        </div>
+                        <strong style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{item.count}</strong>
+                      </div>
+                      <div className={styles.rankBarTrack}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: colorVar, borderRadius: 9999, transition: 'width 0.3s ease' }} />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Download History Table */}
+        <section className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '280ms' }}>
+          <div className={styles.toolbarRow}>
+            <div>
+              <h2 className={styles.sectionTitle}>History Surat yang Didownload</h2>
+              <p className={styles.mutedText}>10 unduhan per halaman — klik bookmark untuk menandai deal Closed Won</p>
+            </div>
+
+            <div className={styles.historyFilters}>
+              <input
+                type="search"
+                className={styles.searchInput}
+                placeholder="Cari perusahaan / jenis surat..."
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                aria-label="Cari history unduhan"
+              />
+              <select
+                className={styles.selectInput}
+                value={historyCategory}
+                onChange={(e) => {
+                  setHistoryCategory(e.target.value);
+                  setHistoryPage(1);
+                }}
+                aria-label="Filter Kategori"
+              >
+                <option value="all">Semua Kategori</option>
+                <option value="penawaran">Surat Penawaran</option>
+                <option value="loc">Surat LoC</option>
+              </select>
+              <select
+                className={styles.selectInput}
+                value={historyWon}
+                onChange={(e) => {
+                  setHistoryWon(e.target.value);
+                  setHistoryPage(1);
+                }}
+                aria-label="Filter Status Closed Won"
+              >
+                <option value="all">Semua Status</option>
+                <option value="won">Closed Won</option>
+                <option value="pending">Belum Won</option>
+              </select>
+              <select
+                className={styles.selectInput}
+                value={historyPeriod}
+                onChange={(e) => {
+                  setHistoryPeriod(e.target.value);
+                  setHistoryPage(1);
+                }}
+                aria-label="Filter Periode"
+              >
+                <option value="all">Semua Waktu</option>
+                <option value="daily">Hari Ini</option>
+                <option value="weekly">7 Hari Terakhir</option>
+                <option value="monthly">30 Hari Terakhir</option>
+              </select>
+            </div>
+          </div>
+
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Waktu (WIB)</th>
+                  <th>Perusahaan / Institusi</th>
+                  <th>Kategori</th>
+                  <th>Jenis Surat / Program</th>
+                  <th style={{ textAlign: 'right' }}>Closed Won</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--revou-muted)' }}>
+                      {isLoading ? 'Memuat riwayat unduhan...' : 'Belum ada riwayat unduhan yang cocok.'}
+                    </td>
+                  </tr>
+                ) : (
+                  history.rows.map((row) => {
+                    const isPenawaran = row.letterCategory === 'penawaran';
+                    const colorVar = isPenawaran ? 'var(--c-penawaran)' : 'var(--c-loc)';
+                    return (
+                      <tr key={row.id}>
+                        <td style={{ color: 'var(--revou-muted)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          {formatWibTimestamp(row.createdAt)}
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{row.companyName}</td>
+                        <td>
+                          <span className={styles.catBadge}>
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: isPenawaran ? '9999px' : '2px',
+                                background: colorVar,
+                                display: 'inline-block',
+                              }}
+                            />
+                            {isPenawaran ? 'Penawaran' : 'LoC'}
+                          </span>
+                        </td>
+                        <td style={{ color: 'var(--revou-muted)' }}>{row.programName}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleWon(row)}
+                            disabled={updatingId === row.id}
+                            aria-pressed={row.isClosedWon}
+                            className={`${styles.wonBtn} ${row.isClosedWon ? styles.wonBtnActive : ''}`}
+                          >
+                            {row.isClosedWon ? (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M5 3a2 2 0 0 0-2 2v16l9-4 9 4V5a2 2 0 0 0-2-2H5zm5.293 9.707 4.5-4.5 1.414 1.414-5.914 5.914-3.207-3.207 1.414-1.414 1.793 1.793z" />
+                              </svg>
+                            ) : (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                              </svg>
+                            )}
+                            <span>{row.isClosedWon ? 'Closed Won' : 'Tandai Won'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={styles.pagination}>
+            <div>
+              Menampilkan {showFrom}–{showTo} dari {history.total} unduhan
+            </div>
+            <div className={styles.pageBtns}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
+                disabled={history.page <= 1 || isLoading}
+                onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+              >
+                Sebelumnya
+              </button>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                Hal {history.page} / {history.totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
+                disabled={history.page >= history.totalPages || isLoading}
+                onClick={() => setHistoryPage((p) => p + 1)}
+              >
+                Berikutnya
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

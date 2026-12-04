@@ -18,6 +18,7 @@ import LetterPreview from '@/components/LetterPreview';
 import GoogleDocsModal from '@/components/GoogleDocsModal';
 import { downloadDocx, downloadLocDocx, buildPenawaranDocx, buildLocDocx } from '@/lib/docx-generator';
 import { exportBlobToGoogleDocs } from '@/lib/google-docs-exporter';
+import { trackLetterExport } from '@/lib/analytics-tracker';
 
 export default function SuratPenawaranGenerator() {
   const templateSelectId = useId();
@@ -282,6 +283,12 @@ export default function SuratPenawaranGenerator() {
         return;
       }
 
+      trackLetterExport({
+        letterCategory,
+        letterType: letterCategory === 'penawaran' ? templateType : locProgram,
+        companyName: letterCategory === 'penawaran' ? companyName : locInstitutionName,
+      });
+
       const opened = window.open(exported.url, '_blank', 'noopener,noreferrer');
       if (opened) {
         showToast(`Dokumen "${exported.name}" dibuka di Google Docs.`, 'success', exported.url, 'Buka lagi');
@@ -314,6 +321,11 @@ export default function SuratPenawaranGenerator() {
         });
 
       if (result?.ok) {
+        trackLetterExport({
+          letterCategory,
+          letterType: letterCategory === 'penawaran' ? templateType : locProgram,
+          companyName: letterCategory === 'penawaran' ? companyName : locInstitutionName,
+        });
         showToast(`Berhasil mengunduh ${result.filename}`, 'success');
       } else {
         showToast(result?.error || 'Gagal mengunduh file .DOCX.', 'error');
