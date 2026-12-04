@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import gsap from 'gsap';
+import { motion, AnimatePresence } from 'motion/react';
 import { OFFERING_PROGRAMS, LOC_PROGRAMS } from '@/config/templates';
 import styles from '@/app/dashboard/dashboard.module.css';
 
@@ -12,6 +14,17 @@ const SERIES_PRESETS = [
   { id: 'won', label: 'Closed Won', state: { penawaran: false, loc: false, won: true } },
 ];
 
+function getProgramButtonLabel(program) {
+  if (!program || program === 'all' || !program.includes('::')) {
+    return 'Semua Program';
+  }
+  const [cat, id] = program.split('::');
+  const list = cat === 'penawaran' ? OFFERING_PROGRAMS : LOC_PROGRAMS;
+  const found = list.find((p) => p.id === id);
+  const prefix = cat === 'penawaran' ? 'Penawaran' : 'LoC';
+  return found ? `${prefix} · ${found.name}` : 'Semua Program';
+}
+
 export default function TrafficChart({ buckets = [], program, onProgramChange }) {
   const [visibleSeries, setVisibleSeries] = useState({
     penawaran: true,
@@ -20,7 +33,48 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
   });
   const [hoveredIdx, setHoveredIdx] = useState(null);
   const [tooltipLeft, setTooltipLeft] = useState(12);
+  const [comboOpen, setComboOpen] = useState(false);
+  const [comboCategory, setComboCategory] = useState(null); // null | 'penawaran' | 'loc'
+  const [containerWidth, setContainerWidth] = useState(1040);
   const wrapRef = useRef(null);
+  const comboRef = useRef(null);
+  const clipRectRef = useRef(null);
+  const svgRef = useRef(null);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateWidth = () => {
+      const nextW = Math.round(el.getBoundingClientRect().width);
+      if (nextW > 0) setContainerWidth(nextW);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!comboOpen) return;
+    const handleOutside = (e) => {
+      if (comboRef.current && !comboRef.current.contains(e.target)) {
+        setComboOpen(false);
+        setComboCategory(null);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setComboOpen(false);
+        setComboCategory(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [comboOpen]);
 
   const toggleSeries = (key) => {
     setVisibleSeries((prev) => {
@@ -44,8 +98,43 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
   const step = Math.max(1, Math.ceil(rawMax / 4));
   const maxVal = step * 4;
 
-  const width = Math.max(560, buckets.length > 15 ? 760 : Math.max(2, buckets.length) * 88);
-  const height = 235;
+  const width = Math.max(540, containerWidth, buckets.length > 15 ? 760 : 540);
+  const height = 240;
+
+  useEffect(() => {
+    const rect = clipRectRef.current;
+    const svg = svgRef.current;
+    if (!rect || buckets.length < 2) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      rect.setAttribute('width', String(width));
+      return;
+    }
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        rect,
+        { attr: { width: 0 } },
+        { attr: { width }, duration: 0.7, ease: 'power2.out' }
+      );
+      const dots = svg ? svg.querySelectorAll('[data-chart-dot]') : [];
+      if (dots.length) {
+        gsap.fromTo(
+          dots,
+          { scale: 0, opacity: 0, transformOrigin: 'center center' },
+          {
+            scale: 1,
+            opacity: 1,
+            duration: 0.35,
+            stagger: 0.025,
+            delay: 0.12,
+            ease: 'back.out(1.7)',
+            clearProps: 'transform,opacity',
+          }
+        );
+      }
+    }, svgRef);
+    return () => ctx.revert();
+  }, [buckets, program, width, visibleSeries]);
   const padLeft = 36;
   const padRight = 24;
   const padTop = 20;
@@ -83,15 +172,15 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
       const wrapRect = wrapRef.current.getBoundingClientRect();
       const targetRect = event.currentTarget.getBoundingClientRect();
       const nextLeft = Math.min(
-        Math.max(8, wrapRect.width - 175),
-        Math.max(8, targetRect.left - wrapRect.left - 55)
+        Math.max(42, wrapRect.width - 175),
+        Math.max(42, targetRect.left - wrapRect.left - 55)
       );
       setTooltipLeft(nextLeft);
     }
   };
 
   return (
-    <section className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '160ms' }}>
+    <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
       <div className={styles.chartHeader}>
         <div>
           <h2 className={styles.sectionTitle}>Tren Traffic Unduhan &amp; Closed Won</h2>
@@ -99,29 +188,142 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
         </div>
 
         <div className={styles.chartControls}>
-          <select
-            className={styles.selectInput}
-            value={program}
-            onChange={(e) => onProgramChange(e.target.value)}
-            aria-label="Filter Program pada Tren Traffic"
-            style={{ maxWidth: '235px' }}
-          >
-            <option value="all">Semua Program</option>
-            <optgroup label="Surat Penawaran">
-              {OFFERING_PROGRAMS.map((p) => (
-                <option key={`penawaran::${p.id}`} value={`penawaran::${p.id}`}>
-                  {p.name}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Surat LoC">
-              {LOC_PROGRAMS.map((p) => (
-                <option key={`loc::${p.id}`} value={`loc::${p.id}`}>
-                  {p.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+          <div className={styles.comboWrap} ref={comboRef}>
+            <button
+              type="button"
+              className={styles.comboTrigger}
+              aria-haspopup="listbox"
+              aria-expanded={comboOpen}
+              aria-label="Filter Program pada Tren Traffic"
+              onClick={() => {
+                setComboOpen((prev) => {
+                  const next = !prev;
+                  if (next) setComboCategory(null);
+                  return next;
+                });
+              }}
+            >
+              <span className={styles.comboTriggerText}>{getProgramButtonLabel(program)}</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+
+            <AnimatePresence>
+              {comboOpen && (
+                <motion.div
+                  className={styles.comboMenu}
+                  data-lenis-prevent
+                  role="listbox"
+                  aria-label="Pilih Jenis Surat dan Program"
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    {comboCategory === null ? (
+                      <motion.div
+                        key="combo-level-1"
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -10 }}
+                        transition={{ duration: 0.14 }}
+                      >
+                        <button
+                          type="button"
+                          className={`${styles.comboItem} ${program === 'all' ? styles.comboItemActive : ''}`}
+                          onClick={() => {
+                            onProgramChange('all');
+                            setComboOpen(false);
+                            setComboCategory(null);
+                          }}
+                        >
+                          <span>Semua Program</span>
+                          {program === 'all' && <span style={{ color: 'var(--c-won)' }}>✓</span>}
+                        </button>
+
+                        <div className={styles.comboDivider} />
+
+                        <button
+                          type="button"
+                          className={`${styles.comboItem} ${program.startsWith('penawaran::') ? styles.comboItemActive : ''}`}
+                          onClick={() => setComboCategory('penawaran')}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
+                            Surat Penawaran
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--revou-muted)', fontSize: '0.72rem' }}>
+                            {OFFERING_PROGRAMS.length} program
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="9 18 15 12 9 6" />
+                            </svg>
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`${styles.comboItem} ${program.startsWith('loc::') ? styles.comboItemActive : ''}`}
+                          onClick={() => setComboCategory('loc')}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
+                            Surat LoC
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--revou-muted)', fontSize: '0.72rem' }}>
+                            {LOC_PROGRAMS.length} program
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="9 18 15 12 9 6" />
+                            </svg>
+                          </span>
+                        </button>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key={`combo-level-2-${comboCategory}`}
+                        initial={{ opacity: 0, x: 10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 10 }}
+                        transition={{ duration: 0.14 }}
+                      >
+                        <button
+                          type="button"
+                          className={styles.comboBackBtn}
+                          onClick={() => setComboCategory(null)}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="15 18 9 12 15 6" />
+                          </svg>
+                          <span>{comboCategory === 'penawaran' ? 'Kembali · Surat Penawaran' : 'Kembali · Surat LoC'}</span>
+                        </button>
+
+                        {(comboCategory === 'penawaran' ? OFFERING_PROGRAMS : LOC_PROGRAMS).map((item) => {
+                          const value = `${comboCategory}::${item.id}`;
+                          const isSelected = program === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              className={`${styles.comboItem} ${isSelected ? styles.comboItemActive : ''}`}
+                              onClick={() => {
+                                onProgramChange(value);
+                                setComboOpen(false);
+                                setComboCategory(null);
+                              }}
+                            >
+                              <span style={{ lineHeight: 1.35 }}>{item.name}</span>
+                              {isSelected && <span style={{ color: 'var(--c-won)', flexShrink: 0 }}>✓</span>}
+                            </button>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           <div className={styles.segmentedSurface} role="tablist" aria-label="Filter Garis Tren Traffic">
             {SERIES_PRESETS.map((preset) => {
@@ -138,7 +340,14 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                   onClick={() => applyPreset(preset.state)}
                   className={`${styles.tabBtn} ${isMatch ? styles.tabBtnActive : ''}`}
                 >
-                  {preset.label}
+                  {isMatch && (
+                    <motion.span
+                      layoutId="trafficSeriesPill"
+                      className={styles.tabPillBg}
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    />
+                  )}
+                  <span className={styles.tabBtnLabel}>{preset.label}</span>
                 </button>
               );
             })}
@@ -182,14 +391,18 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             Belum cukup titik waktu untuk menggambar grafik tren.
           </div>
         ) : (
-          <div className={styles.chartScroll}>
+          <div className={styles.chartScroll} data-lenis-prevent>
             <svg
+              ref={svgRef}
               viewBox={`0 0 ${width} ${height}`}
-              style={{ width: '100%', height: '225px', minWidth: '540px', display: 'block' }}
+              style={{ width: '100%', height: `${height}px`, minWidth: `${Math.min(width, 540)}px`, display: 'block' }}
               role="img"
               aria-label="Grafik Tren Traffic Unduhan dan Closed Won"
             >
               <defs>
+                <clipPath id="chartRevealClip">
+                  <rect ref={clipRectRef} x="0" y="0" width={width} height={height} />
+                </clipPath>
                 <linearGradient id="gradPenawaran" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--c-penawaran)" stopOpacity="0.22" />
                   <stop offset="100%" stopColor="var(--c-penawaran)" stopOpacity="0.01" />
@@ -239,52 +452,56 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                 />
               )}
 
-              {visibleSeries.penawaran && (
-                <>
-                  <path d={areaPath(ptsP)} fill="url(#gradPenawaran)" />
+              <g clipPath="url(#chartRevealClip)">
+                {visibleSeries.penawaran && (
+                  <>
+                    <path d={areaPath(ptsP)} fill="url(#gradPenawaran)" />
+                    <path
+                      d={linePath(ptsP)}
+                      fill="none"
+                      stroke="var(--c-penawaran)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+
+                {visibleSeries.loc && (
+                  <>
+                    <path d={areaPath(ptsL)} fill="url(#gradLoc)" />
+                    <path
+                      d={linePath(ptsL)}
+                      fill="none"
+                      stroke="var(--c-loc)"
+                      strokeWidth="2.5"
+                      strokeDasharray="6 4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+
+                {visibleSeries.won && (
                   <path
-                    d={linePath(ptsP)}
+                    d={linePath(ptsW)}
                     fill="none"
-                    stroke="var(--c-penawaran)"
+                    stroke="var(--c-won)"
                     strokeWidth="2.5"
+                    strokeDasharray="2 4"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                </>
-              )}
-
-              {visibleSeries.loc && (
-                <>
-                  <path d={areaPath(ptsL)} fill="url(#gradLoc)" />
-                  <path
-                    d={linePath(ptsL)}
-                    fill="none"
-                    stroke="var(--c-loc)"
-                    strokeWidth="2.5"
-                    strokeDasharray="6 4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </>
-              )}
-
-              {visibleSeries.won && (
-                <path
-                  d={linePath(ptsW)}
-                  fill="none"
-                  stroke="var(--c-won)"
-                  strokeWidth="2.5"
-                  strokeDasharray="2 4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )}
+                )}
+              </g>
 
               {buckets.map((b, i) => {
                 const p = ptsP[i];
                 const l = ptsL[i];
                 const w = ptsW[i];
-                const s = dotRadius * 1.75;
+                const isHovered = hoveredIdx === i;
+                const activeR = isHovered ? dotRadius + 2.2 : dotRadius;
+                const s = activeR * 1.75;
                 return (
                   <g key={`${b.label}-${i}`}>
                     {b.showTick && (
@@ -292,7 +509,8 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                         x={p.x}
                         y={height - 8}
                         textAnchor="middle"
-                        fill="var(--revou-muted)"
+                        fill={isHovered ? 'var(--revou-dark)' : 'var(--revou-muted)'}
+                        fontWeight={isHovered ? '700' : '400'}
                         fontSize="12"
                       >
                         {b.label}
@@ -300,16 +518,19 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                     )}
                     {visibleSeries.penawaran && (
                       <circle
+                        data-chart-dot
                         cx={p.x}
                         cy={p.y}
-                        r={dotRadius}
+                        r={activeR}
                         fill="var(--c-penawaran)"
                         stroke="var(--card-bg)"
-                        strokeWidth="1.5"
+                        strokeWidth={isHovered ? '2.2' : '1.5'}
+                        style={{ transition: 'r 0.15s ease' }}
                       />
                     )}
                     {visibleSeries.loc && (
                       <rect
+                        data-chart-dot
                         x={l.x - s / 2}
                         y={l.y - s / 2}
                         width={s}
@@ -317,15 +538,20 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                         rx="1.5"
                         fill="var(--c-loc)"
                         stroke="var(--card-bg)"
-                        strokeWidth="1.5"
+                        strokeWidth={isHovered ? '2.2' : '1.5'}
                       />
                     )}
                     {visibleSeries.won && (
                       <polygon
-                        points={`${w.x},${w.y - 4.5} ${w.x + 4.5},${w.y + 3.5} ${w.x - 4.5},${w.y + 3.5}`}
+                        data-chart-dot
+                        points={
+                          isHovered
+                            ? `${w.x},${w.y - 6.5} ${w.x + 6.5},${w.y + 5} ${w.x - 6.5},${w.y + 5}`
+                            : `${w.x},${w.y - 4.5} ${w.x + 4.5},${w.y + 3.5} ${w.x - 4.5},${w.y + 3.5}`
+                        }
                         fill="var(--c-won)"
                         stroke="var(--card-bg)"
-                        strokeWidth="1.2"
+                        strokeWidth={isHovered ? '1.8' : '1.2'}
                       />
                     )}
                     <rect
@@ -349,38 +575,46 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
           </div>
         )}
 
-        {hoveredBucket && (
-          <div className={styles.tooltip} style={{ left: `${tooltipLeft}px` }}>
-            <div style={{ fontWeight: 700 }}>{hoveredBucket.fullLabel || hoveredBucket.label}</div>
-            {visibleSeries.penawaran && (
-              <div className={styles.tooltipRow}>
-                <span style={{ color: 'var(--c-penawaran)' }}>Penawaran</span>
-                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.penawaran}</strong>
-              </div>
-            )}
-            {visibleSeries.loc && (
-              <div className={styles.tooltipRow}>
-                <span style={{ color: 'var(--c-loc)' }}>LoC</span>
-                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.loc}</strong>
-              </div>
-            )}
-            {visibleSeries.won && (
-              <div className={styles.tooltipRow}>
-                <span style={{ color: 'var(--c-won)' }}>Closed Won</span>
-                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.won}</strong>
-              </div>
-            )}
-            <div
-              className={styles.tooltipRow}
-              style={{ borderTop: '1px solid var(--card-border)', paddingTop: '0.25rem', color: 'var(--revou-muted)' }}
+        <AnimatePresence>
+          {hoveredBucket && (
+            <motion.div
+              className={styles.tooltip}
+              initial={{ opacity: 0, y: 6, left: tooltipLeft }}
+              animate={{ opacity: 1, y: 0, left: tooltipLeft }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             >
-              <span>Total Unduhan</span>
-              <strong style={{ color: 'var(--revou-dark)', fontVariantNumeric: 'tabular-nums' }}>
-                {hoveredBucket.penawaran + hoveredBucket.loc}
-              </strong>
-            </div>
-          </div>
-        )}
+              <div style={{ fontWeight: 700 }}>{hoveredBucket.fullLabel || hoveredBucket.label}</div>
+              {visibleSeries.penawaran && (
+                <div className={styles.tooltipRow}>
+                  <span style={{ color: 'var(--c-penawaran)' }}>Penawaran</span>
+                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.penawaran}</strong>
+                </div>
+              )}
+              {visibleSeries.loc && (
+                <div className={styles.tooltipRow}>
+                  <span style={{ color: 'var(--c-loc)' }}>LoC</span>
+                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.loc}</strong>
+                </div>
+              )}
+              {visibleSeries.won && (
+                <div className={styles.tooltipRow}>
+                  <span style={{ color: 'var(--c-won)' }}>Closed Won</span>
+                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.won}</strong>
+                </div>
+              )}
+              <div
+                className={styles.tooltipRow}
+                style={{ borderTop: '1px solid var(--card-border)', paddingTop: '0.25rem', color: 'var(--revou-muted)' }}
+              >
+                <span>Total Unduhan</span>
+                <strong style={{ color: 'var(--revou-dark)', fontVariantNumeric: 'tabular-nums' }}>
+                  {hoveredBucket.penawaran + hoveredBucket.loc}
+                </strong>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );

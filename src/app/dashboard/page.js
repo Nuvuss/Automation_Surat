@@ -1,10 +1,44 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import gsap from 'gsap';
+import Lenis from 'lenis';
+import { MotionConfig, motion } from 'motion/react';
 import TrafficChart from '@/components/dashboard/TrafficChart';
 import styles from './dashboard.module.css';
+
+function AnimatedNumber({ value }) {
+  const spanRef = useRef(null);
+  const prevRef = useRef(0);
+
+  useEffect(() => {
+    const el = spanRef.current;
+    if (!el) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      el.textContent = String(value);
+      prevRef.current = value;
+      return;
+    }
+    const counter = { val: prevRef.current };
+    const tween = gsap.to(counter, {
+      val: value,
+      duration: 0.45,
+      ease: 'power3.out',
+      onUpdate: () => {
+        el.textContent = String(Math.round(counter.val));
+      },
+      onComplete: () => {
+        prevRef.current = value;
+      },
+    });
+    return () => tween.kill();
+  }, [value]);
+
+  return <span ref={spanRef}>{value}</span>;
+}
 
 const RANGE_TABS = [
   { id: 'daily', label: 'Daily', desc: 'Aktivitas hari ini (00:00 – jam berjalan WIB)' },
@@ -53,6 +87,50 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const mainRef = useRef(null);
+
+  // Lenis smooth scrolling
+  useEffect(() => {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+
+    const lenis = new Lenis({
+      duration: 1.05,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+    });
+
+    let rafId = 0;
+    function raf(time) {
+      lenis.raf(time);
+      rafId = requestAnimationFrame(raf);
+    }
+    rafId = requestAnimationFrame(raf);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      lenis.destroy();
+    };
+  }, []);
+
+  // GSAP staggered entrance
+  useEffect(() => {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || !mainRef.current) return;
+
+    const ctx = gsap.context(() => {
+      gsap.from('[data-gsap-reveal]', {
+        y: 16,
+        opacity: 0,
+        duration: 0.45,
+        stagger: 0.055,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+    }, mainRef);
+
+    return () => ctx.revert();
+  }, []);
 
   useEffect(() => {
     try {
@@ -180,7 +258,8 @@ export default function DashboardPage() {
   const showTo = Math.min(history.total, history.page * 10);
 
   return (
-    <div className={styles.page}>
+    <MotionConfig reducedMotion="user">
+      <div className={styles.page}>
       <header className="app-header">
         <div className="brand-wrapper">
           <Image
@@ -250,7 +329,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main className={styles.main} ref={mainRef}>
         {!data.configured && (
           <div className={styles.setupBanner}>
             <strong>Supabase belum dikonfigurasi.</strong> Tambahkan <code>SUPABASE_URL</code> dan{' '}
@@ -265,67 +344,77 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Global Period Tabs */}
-        <section className={`${styles.toolbarRow} ${styles.stagger}`} style={{ animationDelay: '0ms' }}>
+        {/* Global Period Tabs with Motion sliding pill */}
+        <section className={`${styles.toolbarRow} ${styles.stagger}`} data-gsap-reveal>
           <div className={styles.segmented} role="tablist" aria-label="Rentang Traffic">
-            {RANGE_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={range === t.id}
-                onClick={() => setRange(t.id)}
-                className={`${styles.tabBtn} ${range === t.id ? styles.tabBtnActive : ''}`}
-              >
-                {t.label}
-              </button>
-            ))}
+            {RANGE_TABS.map((t) => {
+              const isActive = range === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setRange(t.id)}
+                  className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="dashboardRangePill"
+                      className={styles.tabPillBg}
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    />
+                  )}
+                  <span className={styles.tabBtnLabel}>{t.label}</span>
+                </button>
+              );
+            })}
           </div>
           <span className={styles.mutedText}>{activeRangeDesc}</span>
         </section>
 
         {/* 4 KPI Cards */}
         <section className={styles.kpiGrid}>
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '40ms' }}>
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
             <div className={styles.kpiLabel}>Total Surat Didownload</div>
             <div className={styles.kpiValueRow}>
-              <span className={styles.kpiValue}>{kpis.total}</span>
+              <span className={styles.kpiValue}><AnimatedNumber value={kpis.total} /></span>
               <span className={styles.kpiPill}>{kpis.avgLabel}</span>
             </div>
             <div className={styles.kpiSub}>{kpis.peakLabel}</div>
           </div>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '80ms' }}>
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
               Surat Penawaran
             </div>
             <div className={styles.kpiValueRow}>
-              <span className={styles.kpiValue}>{kpis.penawaran}</span>
+              <span className={styles.kpiValue}><AnimatedNumber value={kpis.penawaran} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-penawaran)' }}>{pPct}%</span>
             </div>
             <div className={styles.kpiSub}>8 template offering</div>
           </div>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '120ms' }}>
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
               Surat LoC
             </div>
             <div className={styles.kpiValueRow}>
-              <span className={styles.kpiValue}>{kpis.loc}</span>
+              <span className={styles.kpiValue}><AnimatedNumber value={kpis.loc} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-loc)' }}>{lPct}%</span>
             </div>
             <div className={styles.kpiSub}>9 program LoC</div>
           </div>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} style={{ animationDelay: '160ms' }}>
+          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
               Closed Won
             </div>
             <div className={styles.kpiValueRow}>
-              <span className={styles.kpiValue}>{kpis.won}</span>
+              <span className={styles.kpiValue}><AnimatedNumber value={kpis.won} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-won)' }}>{wonPct}% conv.</span>
             </div>
             <div className={styles.kpiSub}>Dari bookmark history</div>
@@ -337,7 +426,7 @@ export default function DashboardPage() {
 
         {/* Most Used Features + Top Jenis Surat */}
         <section className={styles.splitGrid}>
-          <div className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '200ms' }}>
+          <div className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
             <h2 className={styles.sectionTitle}>Most Used Features</h2>
             <p className={styles.mutedText}>100% Stacked Comparison: Penawaran vs LoC</p>
 
@@ -379,7 +468,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '240ms' }}>
+          <div className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
             <div className={styles.toolbarRow}>
               <div>
                 <h2 className={styles.sectionTitle}>Top Jenis Surat yang Didownload</h2>
@@ -432,7 +521,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Download History Table */}
-        <section className={`${styles.card} ${styles.stagger}`} style={{ animationDelay: '280ms' }}>
+        <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
           <div className={styles.toolbarRow}>
             <div>
               <h2 className={styles.sectionTitle}>History Surat yang Didownload</h2>
@@ -491,7 +580,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} data-lenis-prevent>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -593,5 +682,6 @@ export default function DashboardPage() {
         </section>
       </main>
     </div>
+    </MotionConfig>
   );
 }

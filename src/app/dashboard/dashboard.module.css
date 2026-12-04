@@ -91,6 +91,7 @@
 }
 
 .tabBtn {
+  position: relative;
   border: none;
   background: transparent;
   color: var(--revou-muted);
@@ -101,7 +102,7 @@
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: color 0.2s ease;
 }
 
 .tabBtn:hover {
@@ -109,9 +110,21 @@
 }
 
 .tabBtnActive {
-  background: var(--revou-yellow);
   color: #0F172A;
   font-weight: 700;
+}
+
+.tabPillBg {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--revou-yellow);
+  z-index: 0;
+}
+
+.tabBtnLabel {
+  position: relative;
+  z-index: 1;
 }
 
 .mutedText {
@@ -204,6 +217,113 @@
 .selectInput:focus,
 .searchInput:focus {
   border-color: var(--c-penawaran);
+}
+
+.comboWrap {
+  position: relative;
+}
+
+.comboTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 195px;
+  max-width: 260px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  color: var(--input-text);
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.42rem 0.65rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.comboTrigger:hover,
+.comboTrigger[aria-expanded="true"] {
+  border-color: var(--c-penawaran);
+}
+
+.comboTriggerText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.comboMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 290px;
+  max-width: calc(100vw - 2.5rem);
+  max-height: 310px;
+  overflow-y: auto;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  padding: 0.35rem;
+  animation: fadeSlideUp 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.comboItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--revou-dark);
+  font-size: 0.78rem;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.comboItem:hover {
+  background: var(--accordion-summary-hover);
+}
+
+.comboItemActive {
+  background: var(--revou-yellow-light);
+  font-weight: 700;
+}
+
+.comboBackBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  margin-bottom: 0.25rem;
+  border: none;
+  border-bottom: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--revou-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.comboBackBtn:hover {
+  color: var(--revou-dark);
+}
+
+.comboDivider {
+  height: 1px;
+  background: var(--card-border);
+  margin: 0.25rem 0;
 }
 
 .legendBar {
@@ -446,16 +566,15 @@
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .stagger {
-  animation: fadeSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stagger { animation: none !important; }
   .kpiCard:hover { transform: none !important; }
 }
 
