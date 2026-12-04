@@ -95,8 +95,8 @@ export default function DashboardPage() {
     if (reduced) return;
 
     const lenis = new Lenis({
-      duration: 1.05,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      lerp: 0.14,
+      duration: 0.65,
       smoothWheel: true,
     });
 
@@ -580,7 +580,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className={styles.tableWrap} data-lenis-prevent>
+          <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>

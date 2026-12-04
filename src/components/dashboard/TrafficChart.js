@@ -391,7 +391,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             Belum cukup titik waktu untuk menggambar grafik tren.
           </div>
         ) : (
-          <div className={styles.chartScroll} data-lenis-prevent>
+          <div className={styles.chartScroll}>
             <svg
               ref={svgRef}
               viewBox={`0 0 ${width} ${height}`}
