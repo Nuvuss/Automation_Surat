@@ -5,9 +5,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import gsap from 'gsap';
 import Lenis from 'lenis';
-import { MotionConfig, motion } from 'motion/react';
+import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import TrafficChart from '@/components/dashboard/TrafficChart';
 import styles from './dashboard.module.css';
+
+const SMOOTH_EASE = [0.65, 0, 0.35, 1];
+const SMOOTH_TAB_TRANSITION = { duration: 0.42, ease: SMOOTH_EASE };
 
 function AnimatedNumber({ value }) {
   const spanRef = useRef(null);
@@ -25,8 +28,8 @@ function AnimatedNumber({ value }) {
     const counter = { val: prevRef.current };
     const tween = gsap.to(counter, {
       val: value,
-      duration: 0.45,
-      ease: 'power3.out',
+      duration: 0.65,
+      ease: 'power2.inOut',
       onUpdate: () => {
         el.textContent = String(Math.round(counter.val));
       },
@@ -85,9 +88,30 @@ export default function DashboardPage() {
     history: { rows: [], total: 0, page: 1, totalPages: 1 },
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [isChartTransitioning, setIsChartTransitioning] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
+  const [flashRowId, setFlashRowId] = useState(null);
+  const [toast, setToast] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const mainRef = useRef(null);
+  const rangeCacheRef = useRef(new Map());
+  const toastTimerRef = useRef(null);
+  const hasLoadedHistoryRef = useRef(false);
+  const prevHistoryKeyRef = useRef('');
+
+  const showToast = useCallback((payload) => {
+    setToast(payload);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Lenis smooth scrolling
   useEffect(() => {
@@ -122,9 +146,9 @@ export default function DashboardPage() {
       gsap.from('[data-gsap-reveal]', {
         y: 16,
         opacity: 0,
-        duration: 0.45,
-        stagger: 0.055,
-        ease: 'power3.out',
+        duration: 0.55,
+        stagger: 0.06,
+        ease: 'power2.inOut',
         clearProps: 'transform,opacity',
       });
     }, mainRef);
@@ -163,7 +187,21 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [historySearch]);
 
-  const fetchAnalytics = useCallback(async (signal) => {
+  // Fetch KPIs, Chart & Top Letters (with SWR cache + skipHistory after initial load)
+  const fetchSummary = useCallback(async (signal, { force = false, includeHistory = false } = {}) => {
+    const cacheKey = `${range}::${program}`;
+    if (!force && rangeCacheRef.current.has(cacheKey)) {
+      const cached = rangeCacheRef.current.get(cacheKey);
+      setData((prev) => ({
+        ...prev,
+        configured: cached.configured,
+        kpis: cached.kpis,
+        buckets: cached.buckets,
+        topLetters: cached.topLetters,
+      }));
+    }
+
+    setIsChartTransitioning(true);
     setErrorMsg('');
     try {
       const params = new URLSearchParams({
@@ -175,6 +213,9 @@ export default function DashboardPage() {
         historyPeriod,
         historySearch: debouncedSearch,
       });
+      if (!includeHistory && hasLoadedHistoryRef.current) {
+        params.set('skipHistory', '1');
+      }
       const res = await fetch(`/api/analytics?${params.toString()}`, {
         cache: 'no-store',
         signal,
@@ -183,40 +224,75 @@ export default function DashboardPage() {
       if (!res.ok) {
         throw new Error(json?.error || 'Gagal memuat data dashboard.');
       }
-      setData(json);
+      rangeCacheRef.current.set(cacheKey, {
+        configured: json.configured,
+        kpis: json.kpis,
+        buckets: json.buckets,
+        topLetters: json.topLetters,
+      });
+      if (json.history) {
+        hasLoadedHistoryRef.current = true;
+      }
+      setData((prev) => ({
+        ...prev,
+        configured: json.configured,
+        kpis: json.kpis,
+        buckets: json.buckets,
+        topLetters: json.topLetters,
+        ...(json.history ? { history: json.history } : {}),
+      }));
     } catch (err) {
       if (err?.name !== 'AbortError') {
         setErrorMsg(err?.message || 'Gagal memuat data dashboard.');
       }
     } finally {
       setIsLoading(false);
+      setIsChartTransitioning(false);
     }
   }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch]);
 
+  // Single unified effect: skips history query when only range/program changes
   useEffect(() => {
     const controller = new AbortController();
+    const historyKey = `${historyPage}|${historyCategory}|${historyWon}|${historyPeriod}|${debouncedSearch}`;
+    const historyChanged = !hasLoadedHistoryRef.current || prevHistoryKeyRef.current !== historyKey;
+    prevHistoryKeyRef.current = historyKey;
+
     Promise.resolve().then(() => {
       if (!controller.signal.aborted) {
-        setIsLoading(true);
-        fetchAnalytics(controller.signal);
+        fetchSummary(controller.signal, {
+          force: historyChanged,
+          includeHistory: historyChanged,
+        });
       }
     });
     return () => controller.abort();
-  }, [fetchAnalytics]);
+  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch, fetchSummary]);
 
   const handleRefresh = () => {
+    rangeCacheRef.current.clear();
     setIsLoading(true);
-    fetchAnalytics();
+    fetchSummary(undefined, { force: true, includeHistory: true });
   };
 
-  const handleToggleWon = async (row) => {
+  const handleToggleWon = async (row, { isUndo = false } = {}) => {
     if (updatingId === row.id) return;
     const nextWon = !row.isClosedWon;
+    const delta = nextWon ? 1 : -1;
     setUpdatingId(row.id);
 
-    // Optimistic update
+    if (nextWon) {
+      setFlashRowId(row.id);
+      setTimeout(() => setFlashRowId((cur) => (cur === row.id ? null : cur)), 950);
+    }
+
+    // Smooth optimistic update on both History row and KPI card
     setData((prev) => ({
       ...prev,
+      kpis: {
+        ...prev.kpis,
+        won: Math.max(0, (prev.kpis.won || 0) + delta),
+      },
       history: {
         ...prev.history,
         rows: prev.history.rows.map((r) => (r.id === row.id ? { ...r, isClosedWon: nextWon } : r)),
@@ -232,12 +308,28 @@ export default function DashboardPage() {
       if (!res.ok) {
         throw new Error('Gagal menyimpan status Closed Won.');
       }
-      fetchAnalytics();
+      rangeCacheRef.current.clear();
+      if (!isUndo) {
+        showToast({
+          row: { ...row, isClosedWon: nextWon },
+          message: nextWon
+            ? `${row.companyName} ditandai Closed Won`
+            : `Status Closed Won ${row.companyName} dibatalkan`,
+        });
+      } else {
+        setToast(null);
+      }
+      // Silent background sync for chart series without clearing table
+      fetchSummary(undefined, { force: true, includeHistory: false });
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memperbarui status.');
-      // Rollback
+      // Rollback optimistic changes
       setData((prev) => ({
         ...prev,
+        kpis: {
+          ...prev.kpis,
+          won: Math.max(0, (prev.kpis.won || 0) - delta),
+        },
         history: {
           ...prev.history,
           rows: prev.history.rows.map((r) => (r.id === row.id ? { ...r, isClosedWon: !nextWon } : r)),
@@ -256,6 +348,18 @@ export default function DashboardPage() {
   const activeRangeDesc = RANGE_TABS.find((t) => t.id === range)?.desc || '';
   const showFrom = history.total ? (history.page - 1) * 10 + 1 : 0;
   const showTo = Math.min(history.total, history.page * 10);
+
+  const handleWonMouseMove = (e) => {
+    const btn = e.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.14;
+    const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.18;
+    btn.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+  };
+
+  const handleWonMouseLeave = (e) => {
+    e.currentTarget.style.transform = 'translate(0px, 0px)';
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -362,7 +466,7 @@ export default function DashboardPage() {
                     <motion.span
                       layoutId="dashboardRangePill"
                       className={styles.tabPillBg}
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={SMOOTH_TAB_TRANSITION}
                     />
                   )}
                   <span className={styles.tabBtnLabel}>{t.label}</span>
@@ -422,7 +526,12 @@ export default function DashboardPage() {
         </section>
 
         {/* Traffic Trend Chart */}
-        <TrafficChart buckets={buckets} program={program} onProgramChange={setProgram} />
+        <TrafficChart
+          buckets={buckets}
+          program={program}
+          onProgramChange={setProgram}
+          isTransitioning={isChartTransitioning}
+        />
 
         {/* Most Used Features + Top Jenis Surat */}
         <section className={styles.splitGrid}>
@@ -603,7 +712,7 @@ export default function DashboardPage() {
                     const isPenawaran = row.letterCategory === 'penawaran';
                     const colorVar = isPenawaran ? 'var(--c-penawaran)' : 'var(--c-loc)';
                     return (
-                      <tr key={row.id}>
+                      <tr key={row.id} className={flashRowId === row.id ? styles.rowFlashWon : undefined}>
                         <td style={{ color: 'var(--revou-muted)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                           {formatWibTimestamp(row.createdAt)}
                         </td>
@@ -624,24 +733,40 @@ export default function DashboardPage() {
                         </td>
                         <td style={{ color: 'var(--revou-muted)' }}>{row.programName}</td>
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.94 }}
+                            onMouseMove={handleWonMouseMove}
+                            onMouseLeave={handleWonMouseLeave}
                             onClick={() => handleToggleWon(row)}
                             disabled={updatingId === row.id}
                             aria-pressed={row.isClosedWon}
-                            className={`${styles.wonBtn} ${row.isClosedWon ? styles.wonBtnActive : ''}`}
+                            className={`${styles.wonBtn} ${row.isClosedWon ? styles.wonBtnActive : ''} ${updatingId === row.id ? styles.wonBtnLoading : ''} ${flashRowId === row.id && row.isClosedWon ? styles.wonBtnJustWon : ''}`}
                           >
-                            {row.isClosedWon ? (
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M5 3a2 2 0 0 0-2 2v16l9-4 9 4V5a2 2 0 0 0-2-2H5zm5.293 9.707 4.5-4.5 1.414 1.414-5.914 5.914-3.207-3.207 1.414-1.414 1.793 1.793z" />
-                              </svg>
-                            ) : (
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                              </svg>
-                            )}
-                            <span>{row.isClosedWon ? 'Closed Won' : 'Tandai Won'}</span>
-                          </button>
+                            <motion.span
+                              key={updatingId === row.id ? 'spin-icon' : row.isClosedWon ? 'won-icon' : 'pending-icon'}
+                              initial={{ scale: 0.7, opacity: 0.5 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              transition={{ duration: 0.35, ease: SMOOTH_EASE }}
+                              style={{ display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              {updatingId === row.id ? (
+                                <svg className={styles.neonSpinner} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                                  <circle cx="12" cy="12" r="9" opacity="0.25" />
+                                  <path d="M21 12a9 9 0 0 0-9-9" strokeLinecap="round" />
+                                </svg>
+                              ) : row.isClosedWon ? (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M5 3a2 2 0 0 0-2 2v16l9-4 9 4V5a2 2 0 0 0-2-2H5zm5.293 9.707 4.5-4.5 1.414 1.414-5.914 5.914-3.207-3.207 1.414-1.414 1.793 1.793z" />
+                                </svg>
+                              ) : (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                                </svg>
+                              )}
+                            </motion.span>
+                            <span>{updatingId === row.id ? 'Menyimpan...' : row.isClosedWon ? 'Closed Won' : 'Tandai Won'}</span>
+                          </motion.button>
                         </td>
                       </tr>
                     );
@@ -681,6 +806,30 @@ export default function DashboardPage() {
           </div>
         </section>
       </main>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className={styles.toast}
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.32, ease: SMOOTH_EASE }}
+          >
+            <span className={styles.toastDot} aria-hidden="true" />
+            <span>{toast.message}</span>
+            <button
+              type="button"
+              className={styles.toastUndoBtn}
+              onClick={() => handleToggleWon(toast.row, { isUndo: true })}
+            >
+              Batalkan
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
     </MotionConfig>
   );

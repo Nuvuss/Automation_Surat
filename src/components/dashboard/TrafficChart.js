@@ -25,16 +25,20 @@ function getProgramButtonLabel(program) {
   return found ? `${prefix} · ${found.name}` : 'Semua Program';
 }
 
-export default function TrafficChart({ buckets = [], program, onProgramChange }) {
+const SMOOTH_EASE = [0.65, 0, 0.35, 1];
+const SMOOTH_TAB_TRANSITION = { duration: 0.42, ease: SMOOTH_EASE };
+
+export default function TrafficChart({ buckets = [], program, onProgramChange, isTransitioning = false }) {
+  const [chartType, setChartType] = useState('line'); // 'line' | 'stacked-bar'
   const [visibleSeries, setVisibleSeries] = useState({
     penawaran: true,
     loc: true,
     won: true,
   });
   const [hoveredIdx, setHoveredIdx] = useState(null);
-  const [tooltipLeft, setTooltipLeft] = useState(12);
+  const [tooltipLeft, setTooltipLeft] = useState(48);
   const [comboOpen, setComboOpen] = useState(false);
-  const [comboCategory, setComboCategory] = useState(null); // null | 'penawaran' | 'loc'
+  const [comboCategory, setComboCategory] = useState(null);
   const [containerWidth, setContainerWidth] = useState(1040);
   const wrapRef = useRef(null);
   const comboRef = useRef(null);
@@ -88,72 +92,94 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
     setVisibleSeries(presetState);
   };
 
+  // Compute Y-axis max cleanly (for stacked-bar, Penawaran + LoC stack together)
   const activeValues = [];
   for (const b of buckets) {
-    if (visibleSeries.penawaran) activeValues.push(b.penawaran);
-    if (visibleSeries.loc) activeValues.push(b.loc);
-    if (visibleSeries.won) activeValues.push(b.won);
+    if (chartType === 'stacked-bar') {
+      const stackedDownload =
+        (visibleSeries.penawaran ? b.penawaran : 0) + (visibleSeries.loc ? b.loc : 0);
+      activeValues.push(stackedDownload);
+      if (visibleSeries.won) activeValues.push(b.won);
+    } else {
+      if (visibleSeries.penawaran) activeValues.push(b.penawaran);
+      if (visibleSeries.loc) activeValues.push(b.loc);
+      if (visibleSeries.won) activeValues.push(b.won);
+    }
   }
   const rawMax = Math.max(1, ...activeValues);
   const step = Math.max(1, Math.ceil(rawMax / 4));
   const maxVal = step * 4;
 
   const width = Math.max(540, containerWidth, buckets.length > 15 ? 760 : 540);
-  const height = 240;
+  const height = 250;
+  const padLeft = 38;
+  const padRight = 24;
+  const padTop = 22;
+  const padBottom = 34;
+  const chartW = width - padLeft - padRight;
+  const chartH = height - padTop - padBottom;
+  const baseY = padTop + chartH;
 
   useEffect(() => {
-    const rect = clipRectRef.current;
     const svg = svgRef.current;
-    if (!rect || buckets.length < 2) return;
+    if (!svg || buckets.length < 2) return;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      rect.setAttribute('width', String(width));
-      return;
-    }
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
+
+    if (chartType === 'line') {
+      const rect = clipRectRef.current;
+      if (!rect) return;
+      if (reduced) {
+        rect.setAttribute('width', String(width));
+        return;
+      }
+      const tween = gsap.fromTo(
         rect,
         { attr: { width: 0 } },
-        { attr: { width }, duration: 0.7, ease: 'power2.out' }
+        { attr: { width }, duration: 0.85, ease: 'power3.inOut' }
       );
-      const dots = svg ? svg.querySelectorAll('[data-chart-dot]') : [];
-      if (dots.length) {
+      return () => tween.kill();
+    }
+
+    // Stacked bar grow animation
+    if (reduced) return;
+    const ctx = gsap.context(() => {
+      const bars = svg.querySelectorAll('[data-stack-bar]');
+      if (bars.length) {
         gsap.fromTo(
-          dots,
-          { scale: 0, opacity: 0, transformOrigin: 'center center' },
+          bars,
+          { scaleY: 0, transformOrigin: '50% 100%' },
           {
-            scale: 1,
-            opacity: 1,
-            duration: 0.35,
+            scaleY: 1,
+            duration: 0.65,
             stagger: 0.025,
-            delay: 0.12,
-            ease: 'back.out(1.7)',
-            clearProps: 'transform,opacity',
+            ease: 'power2.inOut',
+            clearProps: 'transform',
           }
         );
       }
     }, svgRef);
     return () => ctx.revert();
-  }, [buckets, program, width, visibleSeries]);
-  const padLeft = 36;
-  const padRight = 24;
-  const padTop = 20;
-  const padBottom = 34;
-  const chartW = width - padLeft - padRight;
-  const chartH = height - padTop - padBottom;
-  const baseY = padTop + chartH;
+  }, [buckets, program, width, visibleSeries, chartType]);
+
+  // Coordinates for Line mode vs Bar mode
   const denom = Math.max(1, buckets.length - 1);
+  const slotW = chartW / Math.max(1, buckets.length);
+
+  const getX = (i) =>
+    chartType === 'stacked-bar'
+      ? padLeft + slotW * i + slotW / 2
+      : padLeft + (chartW / denom) * i;
 
   const ptsP = buckets.map((b, i) => ({
-    x: padLeft + (chartW / denom) * i,
+    x: getX(i),
     y: padTop + chartH - (b.penawaran / maxVal) * chartH,
   }));
   const ptsL = buckets.map((b, i) => ({
-    x: padLeft + (chartW / denom) * i,
+    x: getX(i),
     y: padTop + chartH - (b.loc / maxVal) * chartH,
   }));
   const ptsW = buckets.map((b, i) => ({
-    x: padLeft + (chartW / denom) * i,
+    x: getX(i),
     y: padTop + chartH - (b.won / maxVal) * chartH,
   }));
 
@@ -163,7 +189,6 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
     `${linePath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
 
   const hitWidth = Math.max(18, chartW / Math.max(1, buckets.length));
-  const dotRadius = buckets.length > 15 ? 3 : 4.2;
   const hoveredBucket = hoveredIdx !== null ? buckets[hoveredIdx] : null;
 
   const handleHover = (idx, event) => {
@@ -171,23 +196,84 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
     if (wrapRef.current && event?.currentTarget) {
       const wrapRect = wrapRef.current.getBoundingClientRect();
       const targetRect = event.currentTarget.getBoundingClientRect();
-      const nextLeft = Math.min(
-        Math.max(42, wrapRect.width - 175),
-        Math.max(42, targetRect.left - wrapRect.left - 55)
-      );
-      setTooltipLeft(nextLeft);
+      const anchorX = targetRect.left - wrapRect.left + targetRect.width / 2;
+      // Place tooltip cleanly to the left of crosshair when near right edge, else to the right
+      const tooltipW = 195;
+      const preferLeft = anchorX > wrapRect.width * 0.62;
+      const rawLeft = preferLeft ? anchorX - tooltipW - 14 : anchorX + 14;
+      const clampedLeft = Math.min(Math.max(44, wrapRect.width - tooltipW - 10), Math.max(44, rawLeft));
+      setTooltipLeft(clampedLeft);
     }
   };
 
   return (
-    <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
+    <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal style={{ position: 'relative' }}>
+      {isTransitioning && (
+        <div className={styles.chartLoadingTrack} aria-hidden="true">
+          <div className={styles.chartLoadingBar} />
+        </div>
+      )}
       <div className={styles.chartHeader}>
         <div>
           <h2 className={styles.sectionTitle}>Tren Traffic Unduhan &amp; Closed Won</h2>
-          <p className={styles.mutedText}>Line/Area Chart (WIB, berdasarkan tanggal surat dibuat)</p>
+          <p className={styles.mutedText}>
+            {chartType === 'line'
+              ? 'Neon Line Chart (WIB, berdasarkan tanggal surat dibuat)'
+              : 'Neon Stacked Bar (Penawaran + LoC ditumpuk, Closed Won pendamping)'}
+          </p>
         </div>
 
         <div className={styles.chartControls}>
+          {/* Chart Type Switcher: Line vs Stacked Bar */}
+          <div className={styles.segmentedSurface} role="tablist" aria-label="Pilih Tipe Grafik">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chartType === 'line'}
+              onClick={() => setChartType('line')}
+              className={`${styles.tabBtn} ${chartType === 'line' ? styles.tabBtnActive : ''}`}
+            >
+              {chartType === 'line' && (
+                <motion.span
+                  layoutId="trafficChartTypePill"
+                  className={styles.tabPillBg}
+                  transition={SMOOTH_TAB_TRANSITION}
+                />
+              )}
+              <span className={styles.tabBtnLabel}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+                  <polyline points="16 7 22 7 22 13" />
+                </svg>
+                Line
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chartType === 'stacked-bar'}
+              onClick={() => setChartType('stacked-bar')}
+              className={`${styles.tabBtn} ${chartType === 'stacked-bar' ? styles.tabBtnActive : ''}`}
+            >
+              {chartType === 'stacked-bar' && (
+                <motion.span
+                  layoutId="trafficChartTypePill"
+                  className={styles.tabPillBg}
+                  transition={SMOOTH_TAB_TRANSITION}
+                />
+              )}
+              <span className={styles.tabBtnLabel}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="10" width="4" height="11" rx="1" />
+                  <rect x="10" y="5" width="4" height="16" rx="1" />
+                  <rect x="17" y="13" width="4" height="8" rx="1" />
+                </svg>
+                Stacked Bar
+              </span>
+            </button>
+          </div>
+
+          {/* 2-Level Combo Program Dropdown */}
           <div className={styles.comboWrap} ref={comboRef}>
             <button
               type="button"
@@ -325,6 +411,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             </AnimatePresence>
           </div>
 
+          {/* Series Preset Slide Tabs */}
           <div className={styles.segmentedSurface} role="tablist" aria-label="Filter Garis Tren Traffic">
             {SERIES_PRESETS.map((preset) => {
               const isMatch =
@@ -344,7 +431,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                     <motion.span
                       layoutId="trafficSeriesPill"
                       className={styles.tabPillBg}
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={SMOOTH_TAB_TRANSITION}
                     />
                   )}
                   <span className={styles.tabBtnLabel}>{preset.label}</span>
@@ -356,14 +443,14 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
       </div>
 
       <div className={styles.legendBar} style={{ marginTop: '0.75rem' }}>
-        <span className={styles.mutedText}>Klik legend untuk kustomisasi 1 atau 2 garis:</span>
+        <span className={styles.mutedText}>Klik legend untuk kustomisasi 1 atau 2 seri:</span>
         <div className={styles.legendGroup}>
           <button
             type="button"
             onClick={() => toggleSeries('penawaran')}
             className={`${styles.legendPill} ${!visibleSeries.penawaran ? styles.legendPillMuted : ''}`}
           >
-            <span style={{ width: 14, height: 2.5, background: 'var(--c-penawaran)', display: 'inline-block' }} />
+            <span className={styles.tooltipSwatch} style={{ background: 'var(--c-penawaran)', boxShadow: '0 0 6px var(--glow-penawaran)' }} />
             <span>Penawaran</span>
           </button>
           <button
@@ -371,7 +458,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             onClick={() => toggleSeries('loc')}
             className={`${styles.legendPill} ${!visibleSeries.loc ? styles.legendPillMuted : ''}`}
           >
-            <span style={{ width: 14, height: 0, borderTop: '2.5px dashed var(--c-loc)', display: 'inline-block' }} />
+            <span className={styles.tooltipSwatch} style={{ background: 'var(--c-loc)', boxShadow: '0 0 6px var(--glow-loc)' }} />
             <span>LoC</span>
           </button>
           <button
@@ -379,7 +466,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             onClick={() => toggleSeries('won')}
             className={`${styles.legendPill} ${!visibleSeries.won ? styles.legendPillMuted : ''}`}
           >
-            <span style={{ width: 14, height: 0, borderTop: '2.5px dotted var(--c-won)', display: 'inline-block' }} />
+            <span className={styles.tooltipSwatch} style={{ background: 'var(--c-won)', boxShadow: '0 0 6px var(--glow-won)' }} />
             <span>Closed Won</span>
           </button>
         </div>
@@ -395,7 +482,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
             <svg
               ref={svgRef}
               viewBox={`0 0 ${width} ${height}`}
-              style={{ width: '100%', height: `${height}px`, minWidth: `${Math.min(width, 540)}px`, display: 'block' }}
+              style={{ width: '100%', height: `${height}px`, minWidth: `${Math.min(width, 540)}px`, display: 'block', cursor: 'crosshair' }}
               role="img"
               aria-label="Grafik Tren Traffic Unduhan dan Closed Won"
             >
@@ -404,30 +491,35 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                   <rect ref={clipRectRef} x="0" y="0" width={width} height={height} />
                 </clipPath>
                 <linearGradient id="gradPenawaran" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--c-penawaran)" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="var(--c-penawaran)" stopOpacity="0.01" />
+                  <stop offset="0%" stopColor="var(--c-penawaran)" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="var(--c-penawaran)" stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="gradLoc" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--c-loc)" stopOpacity="0.18" />
-                  <stop offset="100%" stopColor="var(--c-loc)" stopOpacity="0.01" />
+                  <stop offset="0%" stopColor="var(--c-loc)" stopOpacity="0.12" />
+                  <stop offset="100%" stopColor="var(--c-loc)" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="gradWon" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--c-won)" stopOpacity="0.14" />
+                  <stop offset="100%" stopColor="var(--c-won)" stopOpacity="0" />
                 </linearGradient>
               </defs>
 
+              {/* Subtle horizontal gridlines */}
               {[0, 1, 2, 3, 4].map((i) => {
                 const y = padTop + (chartH / 4) * i;
                 const val = maxVal - step * i;
                 return (
-                  <g key={i}>
+                  <g key={`hgrid-${i}`}>
                     <line
                       x1={padLeft}
                       y1={y}
                       x2={width - padRight}
                       y2={y}
-                      stroke="var(--card-border)"
-                      strokeDasharray="3 3"
+                      stroke="var(--grid-stroke)"
+                      strokeDasharray="3 4"
                     />
                     <text
-                      x={padLeft - 8}
+                      x={padLeft - 10}
                       y={y + 4}
                       textAnchor="end"
                       fill="var(--revou-muted)"
@@ -439,74 +531,236 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                 );
               })}
 
-              {hoveredIdx !== null && ptsP[hoveredIdx] && (
+              {/* Subtle vertical gridlines (reference style) */}
+              {buckets.map((b, i) => {
+                if (!b.showTick) return null;
+                const x = getX(i);
+                return (
+                  <line
+                    key={`vgrid-${i}`}
+                    x1={x}
+                    y1={padTop}
+                    x2={x}
+                    y2={baseY}
+                    stroke="var(--grid-stroke)"
+                    strokeDasharray="3 4"
+                  />
+                );
+              })}
+
+              {/* Active vertical neon crosshair */}
+              {hoveredIdx !== null && (
                 <line
-                  x1={ptsP[hoveredIdx].x}
+                  className={styles.chartLineGlowP}
+                  x1={getX(hoveredIdx)}
                   y1={padTop}
-                  x2={ptsP[hoveredIdx].x}
+                  x2={getX(hoveredIdx)}
                   y2={baseY}
-                  stroke="var(--revou-muted)"
-                  strokeWidth="1"
+                  stroke="var(--c-penawaran)"
+                  strokeWidth="1.4"
                   strokeDasharray="3 3"
-                  opacity="0.7"
+                  opacity="0.85"
                 />
               )}
 
-              <g clipPath="url(#chartRevealClip)">
-                {visibleSeries.penawaran && (
-                  <>
-                    <path d={areaPath(ptsP)} fill="url(#gradPenawaran)" />
-                    <path
-                      d={linePath(ptsP)}
-                      fill="none"
-                      stroke="var(--c-penawaran)"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </>
-                )}
+              {chartType === 'line' ? (
+                <>
+                  {/* Clean glowing solid lines (no permanent dots) */}
+                  <g clipPath="url(#chartRevealClip)">
+                    {visibleSeries.penawaran && (
+                      <>
+                        <path d={areaPath(ptsP)} fill="url(#gradPenawaran)" />
+                        <path
+                          className={styles.chartLineGlowP}
+                          d={linePath(ptsP)}
+                          fill="none"
+                          stroke="var(--c-penawaran)"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </>
+                    )}
 
-                {visibleSeries.loc && (
-                  <>
-                    <path d={areaPath(ptsL)} fill="url(#gradLoc)" />
-                    <path
-                      d={linePath(ptsL)}
-                      fill="none"
-                      stroke="var(--c-loc)"
-                      strokeWidth="2.5"
-                      strokeDasharray="6 4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </>
-                )}
+                    {visibleSeries.loc && (
+                      <>
+                        <path d={areaPath(ptsL)} fill="url(#gradLoc)" />
+                        <path
+                          className={styles.chartLineGlowL}
+                          d={linePath(ptsL)}
+                          fill="none"
+                          stroke="var(--c-loc)"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </>
+                    )}
 
-                {visibleSeries.won && (
-                  <path
-                    d={linePath(ptsW)}
-                    fill="none"
-                    stroke="var(--c-won)"
-                    strokeWidth="2.5"
-                    strokeDasharray="2 4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-              </g>
+                    {visibleSeries.won && (
+                      <>
+                        <path d={areaPath(ptsW)} fill="url(#gradWon)" />
+                        <path
+                          className={styles.chartLineGlowW}
+                          d={linePath(ptsW)}
+                          fill="none"
+                          stroke="var(--c-won)"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </>
+                    )}
+                  </g>
 
+                  {/* Hover-only active glowing dots with pulsing neon halo */}
+                  {hoveredIdx !== null && (
+                    <g>
+                      {visibleSeries.penawaran && ptsP[hoveredIdx] && (
+                        <>
+                          <circle
+                            className={styles.haloRing}
+                            cx={ptsP[hoveredIdx].x}
+                            cy={ptsP[hoveredIdx].y}
+                            r="6"
+                            fill="none"
+                            stroke="var(--c-penawaran)"
+                            strokeWidth="2"
+                          />
+                          <circle
+                            className={styles.chartLineGlowP}
+                            cx={ptsP[hoveredIdx].x}
+                            cy={ptsP[hoveredIdx].y}
+                            r="5"
+                            fill="var(--c-penawaran)"
+                            stroke="var(--card-bg)"
+                            strokeWidth="2.5"
+                          />
+                        </>
+                      )}
+                      {visibleSeries.loc && ptsL[hoveredIdx] && (
+                        <>
+                          <circle
+                            className={styles.haloRing}
+                            cx={ptsL[hoveredIdx].x}
+                            cy={ptsL[hoveredIdx].y}
+                            r="6"
+                            fill="none"
+                            stroke="var(--c-loc)"
+                            strokeWidth="2"
+                          />
+                          <circle
+                            className={styles.chartLineGlowL}
+                            cx={ptsL[hoveredIdx].x}
+                            cy={ptsL[hoveredIdx].y}
+                            r="5"
+                            fill="var(--c-loc)"
+                            stroke="var(--card-bg)"
+                            strokeWidth="2.5"
+                          />
+                        </>
+                      )}
+                      {visibleSeries.won && ptsW[hoveredIdx] && (
+                        <>
+                          <circle
+                            className={styles.haloRing}
+                            cx={ptsW[hoveredIdx].x}
+                            cy={ptsW[hoveredIdx].y}
+                            r="6"
+                            fill="none"
+                            stroke="var(--c-won)"
+                            strokeWidth="2"
+                          />
+                          <circle
+                            className={styles.chartLineGlowW}
+                            cx={ptsW[hoveredIdx].x}
+                            cy={ptsW[hoveredIdx].y}
+                            r="5"
+                            fill="var(--c-won)"
+                            stroke="var(--card-bg)"
+                            strokeWidth="2.5"
+                          />
+                        </>
+                      )}
+                    </g>
+                  )}
+                </>
+              ) : (
+                /* Stacked Bar Mode: Penawaran + LoC stacked, Closed Won companion thin bar */
+                <g>
+                  {buckets.map((b, i) => {
+                    const cx = getX(i);
+                    const isHovered = hoveredIdx === i;
+                    const showDownloads = visibleSeries.penawaran || visibleSeries.loc;
+                    const showWon = visibleSeries.won;
+                    const mainBarW = Math.min(34, Math.max(10, slotW * (showWon && showDownloads ? 0.44 : 0.56)));
+                    const wonBarW = Math.min(12, Math.max(6, slotW * 0.16));
+                    const gap = showDownloads && showWon ? 3 : 0;
+                    const totalGroupW = (showDownloads ? mainBarW : 0) + gap + (showWon ? wonBarW : 0);
+                    const groupStartX = cx - totalGroupW / 2;
+
+                    const locH = visibleSeries.loc ? (b.loc / maxVal) * chartH : 0;
+                    const penH = visibleSeries.penawaran ? (b.penawaran / maxVal) * chartH : 0;
+                    const wonH = showWon ? (b.won / maxVal) * chartH : 0;
+
+                    const locY = baseY - locH;
+                    const penY = locY - penH;
+                    const wonY = baseY - wonH;
+                    const wonX = showDownloads ? groupStartX + mainBarW + gap : cx - wonBarW / 2;
+
+                    return (
+                      <g key={`bar-${i}`} opacity={hoveredIdx !== null && !isHovered ? 0.55 : 1} style={{ transition: 'opacity 0.15s ease' }}>
+                        {locH > 0 && (
+                          <rect
+                            data-stack-bar
+                            className={isHovered ? styles.chartLineGlowL : undefined}
+                            x={groupStartX}
+                            y={locY}
+                            width={mainBarW}
+                            height={locH}
+                            rx={penH > 0 ? 0 : 4}
+                            fill="var(--c-loc)"
+                          />
+                        )}
+                        {penH > 0 && (
+                          <rect
+                            data-stack-bar
+                            className={isHovered ? styles.chartLineGlowP : undefined}
+                            x={groupStartX}
+                            y={penY}
+                            width={mainBarW}
+                            height={penH}
+                            rx="4"
+                            fill="var(--c-penawaran)"
+                          />
+                        )}
+                        {wonH > 0 && (
+                          <rect
+                            data-stack-bar
+                            className={isHovered ? styles.chartLineGlowW : undefined}
+                            x={wonX}
+                            y={wonY}
+                            width={wonBarW}
+                            height={wonH}
+                            rx="3"
+                            fill="var(--c-won)"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              {/* X-axis labels & interactive hover hit columns */}
               {buckets.map((b, i) => {
-                const p = ptsP[i];
-                const l = ptsL[i];
-                const w = ptsW[i];
+                const x = getX(i);
                 const isHovered = hoveredIdx === i;
-                const activeR = isHovered ? dotRadius + 2.2 : dotRadius;
-                const s = activeR * 1.75;
                 return (
-                  <g key={`${b.label}-${i}`}>
+                  <g key={`xcol-${b.label}-${i}`}>
                     {b.showTick && (
                       <text
-                        x={p.x}
+                        x={x}
                         y={height - 8}
                         textAnchor="middle"
                         fill={isHovered ? 'var(--revou-dark)' : 'var(--revou-muted)'}
@@ -516,51 +770,13 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
                         {b.label}
                       </text>
                     )}
-                    {visibleSeries.penawaran && (
-                      <circle
-                        data-chart-dot
-                        cx={p.x}
-                        cy={p.y}
-                        r={activeR}
-                        fill="var(--c-penawaran)"
-                        stroke="var(--card-bg)"
-                        strokeWidth={isHovered ? '2.2' : '1.5'}
-                        style={{ transition: 'r 0.15s ease' }}
-                      />
-                    )}
-                    {visibleSeries.loc && (
-                      <rect
-                        data-chart-dot
-                        x={l.x - s / 2}
-                        y={l.y - s / 2}
-                        width={s}
-                        height={s}
-                        rx="1.5"
-                        fill="var(--c-loc)"
-                        stroke="var(--card-bg)"
-                        strokeWidth={isHovered ? '2.2' : '1.5'}
-                      />
-                    )}
-                    {visibleSeries.won && (
-                      <polygon
-                        data-chart-dot
-                        points={
-                          isHovered
-                            ? `${w.x},${w.y - 6.5} ${w.x + 6.5},${w.y + 5} ${w.x - 6.5},${w.y + 5}`
-                            : `${w.x},${w.y - 4.5} ${w.x + 4.5},${w.y + 3.5} ${w.x - 4.5},${w.y + 3.5}`
-                        }
-                        fill="var(--c-won)"
-                        stroke="var(--card-bg)"
-                        strokeWidth={isHovered ? '1.8' : '1.2'}
-                      />
-                    )}
                     <rect
-                      x={p.x - hitWidth / 2}
+                      x={x - hitWidth / 2}
                       y={padTop}
                       width={hitWidth}
                       height={chartH}
                       fill="transparent"
-                      style={{ cursor: 'pointer' }}
+                      style={{ cursor: 'crosshair' }}
                       tabIndex={0}
                       aria-label={`${b.fullLabel}: Penawaran ${b.penawaran}, LoC ${b.loc}, Closed Won ${b.won}`}
                       onMouseEnter={(e) => handleHover(i, e)}
@@ -575,6 +791,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
           </div>
         )}
 
+        {/* Frosted Elevated Tooltip (Reference Style) */}
         <AnimatePresence>
           {hoveredBucket && (
             <motion.div
@@ -582,30 +799,39 @@ export default function TrafficChart({ buckets = [], program, onProgramChange })
               initial={{ opacity: 0, y: 6, left: tooltipLeft }}
               animate={{ opacity: 1, y: 0, left: tooltipLeft }}
               exit={{ opacity: 0, y: 4 }}
-              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+              transition={{ duration: 0.24, ease: SMOOTH_EASE }}
             >
-              <div style={{ fontWeight: 700 }}>{hoveredBucket.fullLabel || hoveredBucket.label}</div>
+              <div className={styles.tooltipDate}>{hoveredBucket.fullLabel || hoveredBucket.label}</div>
               {visibleSeries.penawaran && (
                 <div className={styles.tooltipRow}>
-                  <span style={{ color: 'var(--c-penawaran)' }}>Penawaran</span>
+                  <span className={styles.tooltipSeriesLabel}>
+                    <span className={styles.tooltipSwatch} style={{ background: 'var(--c-penawaran)' }} />
+                    Penawaran
+                  </span>
                   <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.penawaran}</strong>
                 </div>
               )}
               {visibleSeries.loc && (
                 <div className={styles.tooltipRow}>
-                  <span style={{ color: 'var(--c-loc)' }}>LoC</span>
+                  <span className={styles.tooltipSeriesLabel}>
+                    <span className={styles.tooltipSwatch} style={{ background: 'var(--c-loc)' }} />
+                    LoC
+                  </span>
                   <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.loc}</strong>
                 </div>
               )}
               {visibleSeries.won && (
                 <div className={styles.tooltipRow}>
-                  <span style={{ color: 'var(--c-won)' }}>Closed Won</span>
+                  <span className={styles.tooltipSeriesLabel}>
+                    <span className={styles.tooltipSwatch} style={{ background: 'var(--c-won)' }} />
+                    Closed Won
+                  </span>
                   <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{hoveredBucket.won}</strong>
                 </div>
               )}
               <div
                 className={styles.tooltipRow}
-                style={{ borderTop: '1px solid var(--card-border)', paddingTop: '0.25rem', color: 'var(--revou-muted)' }}
+                style={{ borderTop: '1px solid var(--card-border)', paddingTop: '0.3rem', marginTop: '0.1rem', color: 'var(--revou-muted)' }}
               >
                 <span>Total Unduhan</span>
                 <strong style={{ color: 'var(--revou-dark)', fontVariantNumeric: 'tabular-nums' }}>

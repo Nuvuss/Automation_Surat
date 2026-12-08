@@ -150,6 +150,7 @@ export async function GET(request) {
     ? searchParams.get('historyPeriod')
     : 'all';
   const historySearch = (searchParams.get('historySearch') || '').trim().toLowerCase();
+  const skipHistory = searchParams.get('skipHistory') === '1';
 
   const { client, configured } = getSupabaseAdmin();
   if (!configured || !client) {
@@ -178,13 +179,44 @@ export async function GET(request) {
     aggQuery = aggQuery.gte('created_at', new Date(rangeStartMs).toISOString());
   }
 
-  const { data: aggRowsRaw, error: aggError } = await aggQuery;
-  if (aggError) {
-    console.error('Supabase analytics query error:', aggError.message);
+  let historyPromise = Promise.resolve({ skipped: true });
+  if (!skipHistory) {
+    const historyStartMs = getRangeStartMs(historyPeriod, nowMs);
+    let histQuery = client
+      .from('download_events')
+      .select('id, letter_category, letter_type, company_name, is_closed_won, closed_won_at, created_at', {
+        count: 'exact',
+      })
+      .order('created_at', { ascending: false });
+
+    if (historyStartMs !== null) {
+      histQuery = histQuery.gte('created_at', new Date(historyStartMs).toISOString());
+    }
+    if (historyCategory !== 'all') {
+      histQuery = histQuery.eq('letter_category', historyCategory);
+    }
+    if (historyWon === 'won') {
+      histQuery = histQuery.eq('is_closed_won', true);
+    } else if (historyWon === 'pending') {
+      histQuery = histQuery.eq('is_closed_won', false);
+    }
+
+    if (historySearch) {
+      historyPromise = histQuery.limit(1000).then(({ data, error }) => ({ data, error, isSearch: true }));
+    } else {
+      const from = (historyPage - 1) * HISTORY_PAGE_SIZE;
+      const to = from + HISTORY_PAGE_SIZE - 1;
+      historyPromise = histQuery.range(from, to).then(({ data, count, error }) => ({ data, count, error, isSearch: false }));
+    }
+  }
+
+  const [aggResult, histResult] = await Promise.all([aggQuery, historyPromise]);
+  if (aggResult.error) {
+    console.error('Supabase analytics query error:', aggResult.error.message);
     return NextResponse.json({ ok: false, error: 'Gagal mengambil data analitik.' }, { status: 500 });
   }
 
-  const aggRows = aggRowsRaw || [];
+  const aggRows = aggResult.data || [];
   const total = aggRows.length;
   const penawaran = aggRows.filter((r) => r.letter_category === 'penawaran').length;
   const loc = aggRows.filter((r) => r.letter_category === 'loc').length;
@@ -206,7 +238,6 @@ export async function GET(request) {
     avgLabel = `${(total / spanDays).toFixed(1)} / hari`;
   }
 
-  // Overall buckets for Peak calculation + program-filtered buckets for Chart
   const overallBuckets = buildBuckets(aggRows, range, nowMs);
   const peakBucket = overallBuckets.reduce((best, cur) => {
     const curSum = cur.penawaran + cur.loc;
@@ -225,7 +256,6 @@ export async function GET(request) {
   }
   const buckets = buildBuckets(chartRows, range, nowMs);
 
-  // Top Letters ranking keyed on (letter_category, letter_type)
   const rankMap = new Map();
   for (const r of aggRows) {
     const key = `${r.letter_category}::${r.letter_type}`;
@@ -243,61 +273,47 @@ export async function GET(request) {
     .sort((a, b) => b.count - a.count)
     .slice(0, 6);
 
-  // History table query (10 per page + filter + search)
-  const historyStartMs = getRangeStartMs(historyPeriod, nowMs);
-  let histQuery = client
-    .from('download_events')
-    .select('id, letter_category, letter_type, company_name, is_closed_won, closed_won_at, created_at', {
-      count: 'exact',
-    })
-    .order('created_at', { ascending: false });
-
-  if (historyStartMs !== null) {
-    histQuery = histQuery.gte('created_at', new Date(historyStartMs).toISOString());
-  }
-  if (historyCategory !== 'all') {
-    histQuery = histQuery.eq('letter_category', historyCategory);
-  }
-  if (historyWon === 'won') {
-    histQuery = histQuery.eq('is_closed_won', true);
-  } else if (historyWon === 'pending') {
-    histQuery = histQuery.eq('is_closed_won', false);
-  }
-
-  let historyRows = [];
-  let historyTotal = 0;
-
-  if (historySearch) {
-    // When searching across both company_name and human-readable program name, filter server-side
-    const { data: searchPool, error: searchErr } = await histQuery.limit(1000);
-    if (searchErr) {
-      console.error('Supabase history search error:', searchErr.message);
-      return NextResponse.json({ ok: false, error: 'Gagal mencari history.' }, { status: 500 });
-    }
-    const matched = (searchPool || []).filter((r) => {
-      const progName = getProgramDisplayName(r.letter_category, r.letter_type).toLowerCase();
-      return (
-        (r.company_name || '').toLowerCase().includes(historySearch) ||
-        progName.includes(historySearch) ||
-        r.letter_type.toLowerCase().includes(historySearch)
-      );
-    });
-    historyTotal = matched.length;
-    const startIdx = (historyPage - 1) * HISTORY_PAGE_SIZE;
-    historyRows = matched.slice(startIdx, startIdx + HISTORY_PAGE_SIZE);
-  } else {
-    const from = (historyPage - 1) * HISTORY_PAGE_SIZE;
-    const to = from + HISTORY_PAGE_SIZE - 1;
-    const { data: paged, count, error: histErr } = await histQuery.range(from, to);
-    if (histErr) {
-      console.error('Supabase history query error:', histErr.message);
+  let historyPayload = null;
+  if (!skipHistory) {
+    if (histResult.error) {
+      console.error('Supabase history query error:', histResult.error.message);
       return NextResponse.json({ ok: false, error: 'Gagal memuat history.' }, { status: 500 });
     }
-    historyRows = paged || [];
-    historyTotal = count || 0;
+    let historyRows = [];
+    let historyTotal = 0;
+    if (histResult.isSearch) {
+      const matched = (histResult.data || []).filter((r) => {
+        const progName = getProgramDisplayName(r.letter_category, r.letter_type).toLowerCase();
+        return (
+          (r.company_name || '').toLowerCase().includes(historySearch) ||
+          progName.includes(historySearch) ||
+          r.letter_type.toLowerCase().includes(historySearch)
+        );
+      });
+      historyTotal = matched.length;
+      const startIdx = (historyPage - 1) * HISTORY_PAGE_SIZE;
+      historyRows = matched.slice(startIdx, startIdx + HISTORY_PAGE_SIZE);
+    } else {
+      historyRows = histResult.data || [];
+      historyTotal = histResult.count || 0;
+    }
+    const totalPages = Math.max(1, Math.ceil(historyTotal / HISTORY_PAGE_SIZE));
+    historyPayload = {
+      rows: historyRows.map((r) => ({
+        id: r.id,
+        letterCategory: r.letter_category,
+        letterType: r.letter_type,
+        programName: getProgramDisplayName(r.letter_category, r.letter_type),
+        companyName: r.company_name || '-',
+        isClosedWon: Boolean(r.is_closed_won),
+        closedWonAt: r.closed_won_at,
+        createdAt: r.created_at,
+      })),
+      total: historyTotal,
+      page: Math.min(historyPage, totalPages),
+      totalPages,
+    };
   }
-
-  const totalPages = Math.max(1, Math.ceil(historyTotal / HISTORY_PAGE_SIZE));
 
   return NextResponse.json(
     {
@@ -305,21 +321,7 @@ export async function GET(request) {
       kpis: { total, penawaran, loc, won, avgLabel, peakLabel },
       buckets,
       topLetters,
-      history: {
-        rows: historyRows.map((r) => ({
-          id: r.id,
-          letterCategory: r.letter_category,
-          letterType: r.letter_type,
-          programName: getProgramDisplayName(r.letter_category, r.letter_type),
-          companyName: r.company_name || '-',
-          isClosedWon: Boolean(r.is_closed_won),
-          closedWonAt: r.closed_won_at,
-          createdAt: r.created_at,
-        })),
-        total: historyTotal,
-        page: Math.min(historyPage, totalPages),
-        totalPages,
-      },
+      ...(historyPayload ? { history: historyPayload } : {}),
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );
