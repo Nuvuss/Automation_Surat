@@ -121,22 +121,37 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
   const chartH = height - padTop - padBottom;
   const baseY = padTop + chartH;
 
+  const widthRef = useRef(width);
+  useEffect(() => {
+    widthRef.current = width;
+    if (clipRectRef.current) {
+      clipRectRef.current.setAttribute('width', String(width));
+    }
+  }, [width]);
+
+  const bucketsKey = buckets
+    .map((b) => `${b.label}:${b.penawaran}:${b.loc}:${b.won}`)
+    .join('|');
+  const seriesKey = `${visibleSeries.penawaran ? 1 : 0}-${visibleSeries.loc ? 1 : 0}-${visibleSeries.won ? 1 : 0}`;
+  const hasEnoughBuckets = buckets.length >= 2;
+
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg || buckets.length < 2) return;
+    if (!svg || !hasEnoughBuckets) return;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const targetWidth = widthRef.current;
 
     if (chartType === 'line') {
       const rect = clipRectRef.current;
       if (!rect) return;
       if (reduced) {
-        rect.setAttribute('width', String(width));
+        rect.setAttribute('width', String(targetWidth));
         return;
       }
       const tween = gsap.fromTo(
         rect,
         { attr: { width: 0 } },
-        { attr: { width }, duration: 0.42, ease: 'power2.out' }
+        { attr: { width: targetWidth }, duration: 0.42, ease: 'power2.out' }
       );
       return () => tween.kill();
     }
@@ -160,7 +175,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
       }
     }, svgRef);
     return () => ctx.revert();
-  }, [buckets, program, width, visibleSeries, chartType]);
+  }, [bucketsKey, hasEnoughBuckets, seriesKey, chartType]);
 
   // Coordinates for Line mode vs Bar mode
   const denom = Math.max(1, buckets.length - 1);
