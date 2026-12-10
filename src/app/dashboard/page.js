@@ -4,13 +4,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import gsap from 'gsap';
-import Lenis from 'lenis';
 import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import TrafficChart from '@/components/dashboard/TrafficChart';
+import { MagicBentoBoard, MagicBentoCard, KpiSparkline } from '@/components/dashboard/MagicBentoBoard';
 import styles from './dashboard.module.css';
 
 const SMOOTH_EASE = [0.65, 0, 0.35, 1];
-const SMOOTH_TAB_TRANSITION = { duration: 0.42, ease: SMOOTH_EASE };
+const SMOOTH_TAB_TRANSITION = { duration: 0.32, ease: SMOOTH_EASE };
+const CACHE_TTL_MS = 30_000;
 
 function AnimatedNumber({ value }) {
   const spanRef = useRef(null);
@@ -28,8 +29,8 @@ function AnimatedNumber({ value }) {
     const counter = { val: prevRef.current };
     const tween = gsap.to(counter, {
       val: value,
-      duration: 0.65,
-      ease: 'power2.inOut',
+      duration: 0.38,
+      ease: 'power2.out',
       onUpdate: () => {
         el.textContent = String(Math.round(counter.val));
       },
@@ -98,6 +99,7 @@ export default function DashboardPage() {
   const toastTimerRef = useRef(null);
   const hasLoadedHistoryRef = useRef(false);
   const prevHistoryKeyRef = useRef('');
+  const prefetchedRangesRef = useRef(false);
 
   const showToast = useCallback((payload) => {
     setToast(payload);
@@ -110,30 +112,6 @@ export default function DashboardPage() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
-
-  // Lenis smooth scrolling
-  useEffect(() => {
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
-
-    const lenis = new Lenis({
-      lerp: 0.14,
-      duration: 0.65,
-      smoothWheel: true,
-    });
-
-    let rafId = 0;
-    function raf(time) {
-      lenis.raf(time);
-      rafId = requestAnimationFrame(raf);
-    }
-    rafId = requestAnimationFrame(raf);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      lenis.destroy();
     };
   }, []);
 
@@ -180,18 +158,53 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    if (historySearch === debouncedSearch) return;
     const timer = setTimeout(() => {
       setDebouncedSearch(historySearch);
       setHistoryPage(1);
     }, 250);
     return () => clearTimeout(timer);
-  }, [historySearch]);
+  }, [historySearch, debouncedSearch]);
 
-  // Fetch KPIs, Chart & Top Letters (with SWR cache + skipHistory after initial load)
+  // Background prefetch for other time ranges so switching Daily/Weekly/Monthly/All is instant (0ms)
+  const prefetchOtherRanges = useCallback((activeRange, activeProgram) => {
+    const others = RANGE_TABS.map((t) => t.id).filter((id) => id !== activeRange);
+    others.forEach((r) => {
+      const key = `${r}::${activeProgram}`;
+      const existing = rangeCacheRef.current.get(key);
+      if (existing && Date.now() - existing.ts < CACHE_TTL_MS) return;
+
+      const params = new URLSearchParams({
+        range: r,
+        program: activeProgram,
+        skipHistory: '1',
+      });
+      fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (json && json.kpis) {
+            rangeCacheRef.current.set(key, {
+              ts: Date.now(),
+              configured: json.configured,
+              kpis: json.kpis,
+              buckets: json.buckets,
+              topLetters: json.topLetters,
+            });
+          }
+        })
+        .catch(() => {
+          // Silently ignore background prefetch errors
+        });
+    });
+  }, []);
+
+  // Fetch KPIs, Chart & Top Letters (with 30s TTL cache + skipHistory after initial load)
   const fetchSummary = useCallback(async (signal, { force = false, includeHistory = false } = {}) => {
     const cacheKey = `${range}::${program}`;
-    if (!force && rangeCacheRef.current.has(cacheKey)) {
-      const cached = rangeCacheRef.current.get(cacheKey);
+    const cached = rangeCacheRef.current.get(cacheKey);
+    const isCacheFresh = Boolean(cached && Date.now() - cached.ts < CACHE_TTL_MS);
+
+    if (!force && cached) {
       setData((prev) => ({
         ...prev,
         configured: cached.configured,
@@ -199,6 +212,12 @@ export default function DashboardPage() {
         buckets: cached.buckets,
         topLetters: cached.topLetters,
       }));
+      // Instant return when cache is fresh and history does not need reloading
+      if (isCacheFresh && !includeHistory && hasLoadedHistoryRef.current) {
+        setIsLoading(false);
+        setIsChartTransitioning(false);
+        return;
+      }
     }
 
     setIsChartTransitioning(true);
@@ -225,6 +244,7 @@ export default function DashboardPage() {
         throw new Error(json?.error || 'Gagal memuat data dashboard.');
       }
       rangeCacheRef.current.set(cacheKey, {
+        ts: Date.now(),
         configured: json.configured,
         kpis: json.kpis,
         buckets: json.buckets,
@@ -241,6 +261,10 @@ export default function DashboardPage() {
         topLetters: json.topLetters,
         ...(json.history ? { history: json.history } : {}),
       }));
+      if (!prefetchedRangesRef.current && json.configured) {
+        prefetchedRangesRef.current = true;
+        prefetchOtherRanges(range, program);
+      }
     } catch (err) {
       if (err?.name !== 'AbortError') {
         setErrorMsg(err?.message || 'Gagal memuat data dashboard.');
@@ -249,7 +273,7 @@ export default function DashboardPage() {
       setIsLoading(false);
       setIsChartTransitioning(false);
     }
-  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch]);
+  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch, prefetchOtherRanges]);
 
   // Single unified effect: skips history query when only range/program changes
   useEffect(() => {
@@ -271,6 +295,7 @@ export default function DashboardPage() {
 
   const handleRefresh = () => {
     rangeCacheRef.current.clear();
+    prefetchedRangesRef.current = false;
     setIsLoading(true);
     fetchSummary(undefined, { force: true, includeHistory: true });
   };
@@ -348,6 +373,11 @@ export default function DashboardPage() {
   const activeRangeDesc = RANGE_TABS.find((t) => t.id === range)?.desc || '';
   const showFrom = history.total ? (history.page - 1) * 10 + 1 : 0;
   const showTo = Math.min(history.total, history.page * 10);
+
+  const sparkTotal = buckets.map((b) => (b.penawaran || 0) + (b.loc || 0));
+  const sparkPenawaran = buckets.map((b) => b.penawaran || 0);
+  const sparkLoc = buckets.map((b) => b.loc || 0);
+  const sparkWon = buckets.map((b) => b.won || 0);
 
   const handleWonMouseMove = (e) => {
     const btn = e.currentTarget;
@@ -433,6 +463,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      <MagicBentoBoard theme={theme}>
       <main className={styles.main} ref={mainRef}>
         {!data.configured && (
           <div className={styles.setupBanner}>
@@ -477,18 +508,19 @@ export default function DashboardPage() {
           <span className={styles.mutedText}>{activeRangeDesc}</span>
         </section>
 
-        {/* 4 KPI Cards */}
+        {/* 4 KPI Cards (MagicBento + Uniform Sparklines) */}
         <section className={styles.kpiGrid}>
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
             <div className={styles.kpiLabel}>Total Surat Didownload</div>
             <div className={styles.kpiValueRow}>
               <span className={styles.kpiValue}><AnimatedNumber value={kpis.total} /></span>
-              <span className={styles.kpiPill}>{kpis.avgLabel}</span>
+              <span className={`${styles.kpiPill} mb-tile`}>{kpis.avgLabel}</span>
             </div>
+            <KpiSparkline values={sparkTotal} colorVar="--c-total" gradientId="kpi-total" />
             <div className={styles.kpiSub}>{kpis.peakLabel}</div>
-          </div>
+          </MagicBentoCard>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
               Surat Penawaran
@@ -497,10 +529,11 @@ export default function DashboardPage() {
               <span className={styles.kpiValue}><AnimatedNumber value={kpis.penawaran} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-penawaran)' }}>{pPct}%</span>
             </div>
+            <KpiSparkline values={sparkPenawaran} colorVar="--c-penawaran" gradientId="kpi-penawaran" />
             <div className={styles.kpiSub}>8 template offering</div>
-          </div>
+          </MagicBentoCard>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
               Surat LoC
@@ -509,10 +542,11 @@ export default function DashboardPage() {
               <span className={styles.kpiValue}><AnimatedNumber value={kpis.loc} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-loc)' }}>{lPct}%</span>
             </div>
+            <KpiSparkline values={sparkLoc} colorVar="--c-loc" gradientId="kpi-loc" />
             <div className={styles.kpiSub}>9 program LoC</div>
-          </div>
+          </MagicBentoCard>
 
-          <div className={`${styles.card} ${styles.kpiCard} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
               Closed Won
@@ -521,8 +555,9 @@ export default function DashboardPage() {
               <span className={styles.kpiValue}><AnimatedNumber value={kpis.won} /></span>
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-won)' }}>{wonPct}% conv.</span>
             </div>
+            <KpiSparkline values={sparkWon} colorVar="--c-won" gradientId="kpi-won" />
             <div className={styles.kpiSub}>Dari bookmark history</div>
-          </div>
+          </MagicBentoCard>
         </section>
 
         {/* Traffic Trend Chart */}
@@ -535,7 +570,7 @@ export default function DashboardPage() {
 
         {/* Most Used Features + Top Jenis Surat */}
         <section className={styles.splitGrid}>
-          <div className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard className={styles.stagger} data-gsap-reveal>
             <h2 className={styles.sectionTitle}>Most Used Features</h2>
             <p className={styles.mutedText}>100% Stacked Comparison: Penawaran vs LoC</p>
 
@@ -575,15 +610,15 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-          </div>
+          </MagicBentoCard>
 
-          <div className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
+          <MagicBentoCard className={styles.stagger} data-gsap-reveal>
             <div className={styles.toolbarRow}>
               <div>
                 <h2 className={styles.sectionTitle}>Top Jenis Surat yang Didownload</h2>
                 <p className={styles.mutedText}>Peringkat berdasarkan (kategori, program)</p>
               </div>
-              <span className={styles.kpiPill}>Top 6</span>
+              <span className={`${styles.kpiPill} mb-tile`}>Top 6</span>
             </div>
 
             <div className={styles.rankList}>
@@ -626,11 +661,11 @@ export default function DashboardPage() {
                 })
               )}
             </div>
-          </div>
+          </MagicBentoCard>
         </section>
 
         {/* Download History Table */}
-        <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal>
+        <MagicBentoCard as="section" className={styles.stagger} data-gsap-reveal>
           <div className={styles.toolbarRow}>
             <div>
               <h2 className={styles.sectionTitle}>History Surat yang Didownload</h2>
@@ -804,8 +839,9 @@ export default function DashboardPage() {
               </button>
             </div>
           </div>
-        </section>
+        </MagicBentoCard>
       </main>
+      </MagicBentoBoard>
 
       <AnimatePresence>
         {toast && (

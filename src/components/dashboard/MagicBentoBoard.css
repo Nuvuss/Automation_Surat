@@ -1,0 +1,184 @@
+/* MagicBento Board & Card Surfaces for Dashboard Tracking Surat */
+
+.mb-board {
+  --mb-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --mb-radius: 20px;
+  --mb-inner-radius: 12px;
+  --mb-spot-size: 320px;
+  --mb-border-size: 240px;
+  position: relative;
+  width: 100%;
+  color: var(--mb-ink);
+}
+
+.mb-board[data-mb-theme='dark'] {
+  --mb-surface: linear-gradient(180deg, #1a1820 0%, #121116 100%);
+  --mb-edge: rgba(255, 255, 255, 0.075);
+  --mb-highlight: rgba(255, 255, 255, 0.06);
+  --mb-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.85), 0 8px 18px -12px rgba(0, 0, 0, 0.6);
+  --mb-well: rgba(255, 255, 255, 0.03);
+  --mb-well-edge: rgba(255, 255, 255, 0.065);
+  --mb-tile: linear-gradient(180deg, #2b2835 0%, #1f1c26 100%);
+  --mb-tile-edge: rgba(255, 255, 255, 0.08);
+  --mb-tile-highlight: rgba(255, 255, 255, 0.1);
+  --mb-ink: #f4f4f5;
+  --mb-muted: rgba(244, 244, 245, 0.6);
+  --mb-line: rgba(244, 244, 245, 0.09);
+  --mb-glow-alpha: 0.78;
+  --mb-spot-alpha: 0.065;
+}
+
+.mb-board[data-mb-theme='light'] {
+  --mb-surface: linear-gradient(180deg, #ffffff 0%, #f7f7f9 100%);
+  --mb-edge: rgba(24, 24, 27, 0.08);
+  --mb-highlight: rgba(255, 255, 255, 1);
+  --mb-shadow: 0 20px 42px -28px rgba(24, 24, 27, 0.24), 0 8px 16px -14px rgba(24, 24, 27, 0.14);
+  --mb-well: rgba(24, 24, 27, 0.028);
+  --mb-well-edge: rgba(24, 24, 27, 0.07);
+  --mb-tile: linear-gradient(180deg, #ffffff 0%, #f4f4f6 100%);
+  --mb-tile-edge: rgba(24, 24, 27, 0.08);
+  --mb-tile-highlight: rgba(255, 255, 255, 1);
+  --mb-ink: #18181b;
+  --mb-muted: rgba(24, 24, 27, 0.6);
+  --mb-line: rgba(24, 24, 27, 0.08);
+  --mb-glow-alpha: 0.6;
+  --mb-spot-alpha: 0.06;
+}
+
+.mb-card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--mb-radius);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow);
+  color: var(--mb-ink);
+  padding: 1.15rem 1.25rem;
+  isolation: isolate;
+  contain: layout style;
+  transition: transform 220ms var(--mb-spring);
+}
+
+.mb-card[data-mb-overflow='hidden'] {
+  overflow: hidden;
+}
+
+.mb-card[data-mb-hover-lift='true']:hover {
+  transform: translateY(-2px);
+}
+
+/* Clipped FX layer so dropdowns can overflow cleanly when allowOverflow=true */
+.mb-fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  transform: translateZ(0);
+}
+
+.mb-light {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    var(--mb-spot-size) circle at var(--mb-x, -999px) var(--mb-y, -999px),
+    rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 1)) 0%,
+    rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 0.72)) 35%,
+    rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 0.25)) 68%,
+    rgba(var(--mb-glow-rgb, 255, 229, 0), 0) 100%
+  );
+  pointer-events: none;
+}
+
+.mb-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px var(--mb-edge),
+    inset 0 1px 0 var(--mb-highlight);
+  pointer-events: none;
+}
+
+.mb-border {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  padding: 1.2px;
+  border-radius: inherit;
+  transform: translateZ(0);
+  background:
+    radial-gradient(
+      var(--mb-border-size) circle at var(--mb-x, -999px) var(--mb-y, -999px),
+      rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 1)) 0%,
+      rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 0.7)) 35%,
+      rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 0.22)) 68%,
+      rgba(var(--mb-glow-rgb, 255, 229, 0), 0) 100%
+    ),
+    radial-gradient(
+      circle at var(--mb-wx, -999px) var(--mb-wy, -999px),
+      rgba(var(--mb-glow-rgb, 255, 229, 0), 0) calc(var(--mb-wr, 0px) - 110px),
+      rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-glow-alpha) * var(--mb-wa, 0) * 0.35)) calc(var(--mb-wr, 0px) - 48px),
+      rgba(var(--mb-glow-rgb, 255, 229, 0), calc(var(--mb-glow-alpha) * var(--mb-wa, 0) * 0.9)) calc(var(--mb-wr, 0px) - 10px),
+      rgba(var(--mb-glow-rgb, 255, 229, 0), 0) var(--mb-wr, 0px)
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.mb-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Inner recessed well (for chart canvas, tables, feature boxes) */
+.mb-well {
+  border-radius: var(--mb-inner-radius);
+  background: var(--mb-well);
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge);
+}
+
+/* Inner elevated tile (for pills, badges, controls) */
+.mb-tile {
+  border-radius: 9px;
+  background: var(--mb-tile);
+  box-shadow:
+    inset 0 0 0 1px var(--mb-tile-edge),
+    inset 0 1px 0 var(--mb-tile-highlight);
+}
+
+/* Uniform KPI Sparkline */
+.mb-sparkline-wrap {
+  width: 100%;
+  height: 36px;
+  margin-top: 0.55rem;
+  display: block;
+}
+
+.mb-sparkline-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-card[data-mb-hover-lift='true']:hover {
+    transform: none;
+  }
+}

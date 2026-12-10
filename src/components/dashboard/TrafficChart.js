@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import gsap from 'gsap';
 import { motion, AnimatePresence } from 'motion/react';
 import { OFFERING_PROGRAMS, LOC_PROGRAMS } from '@/config/templates';
+import { MagicBentoCard } from '@/components/dashboard/MagicBentoBoard';
 import styles from '@/app/dashboard/dashboard.module.css';
 
 const SERIES_PRESETS = [
@@ -26,7 +27,7 @@ function getProgramButtonLabel(program) {
 }
 
 const SMOOTH_EASE = [0.65, 0, 0.35, 1];
-const SMOOTH_TAB_TRANSITION = { duration: 0.42, ease: SMOOTH_EASE };
+const SMOOTH_TAB_TRANSITION = { duration: 0.32, ease: SMOOTH_EASE };
 
 export default function TrafficChart({ buckets = [], program, onProgramChange, isTransitioning = false }) {
   const [chartType, setChartType] = useState('line'); // 'line' | 'stacked-bar'
@@ -135,7 +136,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
       const tween = gsap.fromTo(
         rect,
         { attr: { width: 0 } },
-        { attr: { width }, duration: 0.85, ease: 'power3.inOut' }
+        { attr: { width }, duration: 0.42, ease: 'power2.out' }
       );
       return () => tween.kill();
     }
@@ -150,9 +151,9 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
           { scaleY: 0, transformOrigin: '50% 100%' },
           {
             scaleY: 1,
-            duration: 0.65,
-            stagger: 0.025,
-            ease: 'power2.inOut',
+            duration: 0.38,
+            stagger: 0.015,
+            ease: 'power2.out',
             clearProps: 'transform',
           }
         );
@@ -207,7 +208,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
   };
 
   return (
-    <section className={`${styles.card} ${styles.stagger}`} data-gsap-reveal style={{ position: 'relative' }}>
+    <MagicBentoCard as="section" allowOverflow className={styles.stagger} data-gsap-reveal>
       {isTransitioning && (
         <div className={styles.chartLoadingTrack} aria-hidden="true">
           <div className={styles.chartLoadingBar} />
@@ -472,7 +473,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
         </div>
       </div>
 
-      <div className={styles.chartWrap} ref={wrapRef}>
+      <div className={`${styles.chartWrap} mb-well`} ref={wrapRef}>
         {buckets.length < 2 ? (
           <div className={styles.mutedText} style={{ padding: '2.5rem 1rem', textAlign: 'center' }}>
             Belum cukup titik waktu untuk menggambar grafik tren.
@@ -842,6 +843,6 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
           )}
         </AnimatePresence>
       </div>
-    </section>
+    </MagicBentoCard>
   );
 }

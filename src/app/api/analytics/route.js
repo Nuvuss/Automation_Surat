@@ -39,83 +39,79 @@ function formatWibMonthYear(wibDate) {
 }
 
 function buildBuckets(rows, range, nowMs) {
-  const buckets = [];
   const wibNow = toWibDate(nowMs);
+  const startTodayMs = getWibStartOfDayMs(wibNow);
 
   if (range === 'daily') {
     const currentHour = wibNow.getUTCHours();
     const maxBucketStart = Math.max(2, Math.floor(currentHour / 2) * 2);
-    for (let h = 0; h <= maxBucketStart; h += 2) {
+    const bucketCount = Math.floor(maxBucketStart / 2) + 1;
+    const buckets = new Array(bucketCount);
+    for (let i = 0; i < bucketCount; i++) {
+      const h = i * 2;
       const label = `${String(h).padStart(2, '0')}:00`;
       const fullLabel = `${label}–${String(Math.min(23, h + 1)).padStart(2, '0')}:59 WIB`;
-      let penawaran = 0;
-      let loc = 0;
-      let won = 0;
-      for (const r of rows) {
-        const hr = toWibDate(r.created_at).getUTCHours();
-        if (hr >= h && hr < h + 2) {
-          if (r.letter_category === 'penawaran') penawaran++;
-          else if (r.letter_category === 'loc') loc++;
-          if (r.is_closed_won) won++;
-        }
+      buckets[i] = { label, fullLabel, showTick: true, penawaran: 0, loc: 0, won: 0 };
+    }
+    for (const r of rows) {
+      const hr = toWibDate(r._ts).getUTCHours();
+      const idx = Math.floor(hr / 2);
+      if (idx >= 0 && idx < bucketCount) {
+        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
+        else if (r.letter_category === 'loc') buckets[idx].loc++;
+        if (r.is_closed_won) buckets[idx].won++;
       }
-      buckets.push({ label, fullLabel, showTick: true, penawaran, loc, won });
     }
     return buckets;
   }
 
   if (range === 'weekly') {
-    const startTodayMs = getWibStartOfDayMs(wibNow);
-    for (let d = 6; d >= 0; d--) {
-      const bucketStart = startTodayMs - d * DAY_MS;
-      const bucketEnd = bucketStart + DAY_MS;
+    const startMs = startTodayMs - 6 * DAY_MS;
+    const buckets = new Array(7);
+    for (let i = 0; i < 7; i++) {
+      const bucketStart = startMs + i * DAY_MS;
       const dt = toWibDate(bucketStart);
       const label = formatWibWeekdayDate(dt);
       const fullLabel = `${label} ${formatWibShortDate(dt).split(' ')[1]}`;
-      let penawaran = 0;
-      let loc = 0;
-      let won = 0;
-      for (const r of rows) {
-        const t = new Date(r.created_at).getTime();
-        if (t >= bucketStart && t < bucketEnd) {
-          if (r.letter_category === 'penawaran') penawaran++;
-          else if (r.letter_category === 'loc') loc++;
-          if (r.is_closed_won) won++;
-        }
+      buckets[i] = { label, fullLabel, showTick: true, penawaran: 0, loc: 0, won: 0 };
+    }
+    for (const r of rows) {
+      const idx = Math.floor((r._ts - startMs) / DAY_MS);
+      if (idx >= 0 && idx < 7) {
+        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
+        else if (r.letter_category === 'loc') buckets[idx].loc++;
+        if (r.is_closed_won) buckets[idx].won++;
       }
-      buckets.push({ label, fullLabel, showTick: true, penawaran, loc, won });
     }
     return buckets;
   }
 
   if (range === 'monthly') {
-    const startTodayMs = getWibStartOfDayMs(wibNow);
-    for (let d = 29; d >= 0; d--) {
-      const bucketStart = startTodayMs - d * DAY_MS;
-      const bucketEnd = bucketStart + DAY_MS;
+    const startMs = startTodayMs - 29 * DAY_MS;
+    const buckets = new Array(30);
+    for (let i = 0; i < 30; i++) {
+      const d = 29 - i;
+      const bucketStart = startMs + i * DAY_MS;
       const dt = toWibDate(bucketStart);
       const label = formatWibShortDate(dt);
-      let penawaran = 0;
-      let loc = 0;
-      let won = 0;
-      for (const r of rows) {
-        const t = new Date(r.created_at).getTime();
-        if (t >= bucketStart && t < bucketEnd) {
-          if (r.letter_category === 'penawaran') penawaran++;
-          else if (r.letter_category === 'loc') loc++;
-          if (r.is_closed_won) won++;
-        }
+      buckets[i] = { label, fullLabel: label, showTick: d % 5 === 0 || d === 0, penawaran: 0, loc: 0, won: 0 };
+    }
+    for (const r of rows) {
+      const idx = Math.floor((r._ts - startMs) / DAY_MS);
+      if (idx >= 0 && idx < 30) {
+        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
+        else if (r.letter_category === 'loc') buckets[idx].loc++;
+        if (r.is_closed_won) buckets[idx].won++;
       }
-      buckets.push({ label, fullLabel: label, showTick: d % 5 === 0 || d === 0, penawaran, loc, won });
     }
     return buckets;
   }
 
   // All-time grouped chronologically by month; fall back to weekly buckets if < 2 months
   const monthMap = new Map();
-  const sortedAsc = [...rows].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  for (const r of sortedAsc) {
-    const dt = toWibDate(r.created_at);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const dt = toWibDate(r._ts);
     const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()).padStart(2, '0')}`;
     if (!monthMap.has(key)) {
       const label = formatWibMonthYear(dt);
@@ -216,11 +212,21 @@ export async function GET(request) {
     return NextResponse.json({ ok: false, error: 'Gagal mengambil data analitik.' }, { status: 500 });
   }
 
-  const aggRows = aggResult.data || [];
+  const rawAggRows = aggResult.data || [];
+  // Pre-parse timestamps once (O(N)) and compute KPIs + oldest timestamp in a single pass
+  let penawaran = 0;
+  let loc = 0;
+  let won = 0;
+  let oldestTs = nowMs;
+  const aggRows = rawAggRows.map((r) => {
+    const ts = new Date(r.created_at).getTime();
+    if (ts < oldestTs) oldestTs = ts;
+    if (r.letter_category === 'penawaran') penawaran++;
+    else if (r.letter_category === 'loc') loc++;
+    if (r.is_closed_won) won++;
+    return { ...r, _ts: ts };
+  });
   const total = aggRows.length;
-  const penawaran = aggRows.filter((r) => r.letter_category === 'penawaran').length;
-  const loc = aggRows.filter((r) => r.letter_category === 'loc').length;
-  const won = aggRows.filter((r) => r.is_closed_won).length;
 
   let avgLabel = '0 / hari';
   if (range === 'daily') {
@@ -231,10 +237,7 @@ export async function GET(request) {
   } else if (range === 'monthly') {
     avgLabel = `${(total / 30).toFixed(1)} / hari`;
   } else {
-    const oldest = aggRows.length
-      ? Math.min(...aggRows.map((r) => new Date(r.created_at).getTime()))
-      : nowMs;
-    const spanDays = Math.max(1, Math.ceil((nowMs - oldest) / DAY_MS));
+    const spanDays = Math.max(1, Math.ceil((nowMs - oldestTs) / DAY_MS));
     avgLabel = `${(total / spanDays).toFixed(1)} / hari`;
   }
 
@@ -249,12 +252,12 @@ export async function GET(request) {
     ? `Puncak: ${peakSum} surat (${peakBucket.fullLabel || peakBucket.label})`
     : 'Puncak: belum ada data';
 
-  let chartRows = aggRows;
+  let buckets = overallBuckets;
   if (program !== 'all' && program.includes('::')) {
     const [pCat, pType] = program.split('::');
-    chartRows = aggRows.filter((r) => r.letter_category === pCat && r.letter_type === pType);
+    const chartRows = aggRows.filter((r) => r.letter_category === pCat && r.letter_type === pType);
+    buckets = buildBuckets(chartRows, range, nowMs);
   }
-  const buckets = buildBuckets(chartRows, range, nowMs);
 
   const rankMap = new Map();
   for (const r of aggRows) {

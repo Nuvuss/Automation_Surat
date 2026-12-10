@@ -1,30 +1,29 @@
 .page {
   min-height: 100vh;
-  background-color: var(--revou-bg);
+  background-color: #f3f4f8;
   color: var(--revou-dark);
+  --c-total: #CA8A04;
   --c-penawaran: #0891B2;
   --c-loc: #E11D48;
   --c-won: #16A34A;
   --glow-penawaran: rgba(8, 145, 178, 0.28);
   --glow-loc: rgba(225, 29, 72, 0.25);
   --glow-won: rgba(22, 163, 74, 0.28);
-  --tooltip-bg: rgba(255, 255, 255, 0.92);
-  --grid-stroke: rgba(100, 116, 139, 0.16);
+  --tooltip-bg: rgba(255, 255, 255, 0.94);
+  --grid-stroke: rgba(24, 24, 27, 0.1);
 }
 
 :global([data-theme="dark"]) .page {
+  background-color: #0c0b10;
+  --c-total: #FFE500;
   --c-penawaran: #22D3EE;
   --c-loc: #FB7185;
   --c-won: #4ADE80;
   --glow-penawaran: rgba(34, 211, 238, 0.55);
   --glow-loc: rgba(251, 113, 133, 0.52);
   --glow-won: rgba(74, 222, 128, 0.55);
-  --tooltip-bg: rgba(15, 23, 42, 0.88);
-  --grid-stroke: rgba(148, 163, 184, 0.12);
-  background-image:
-    radial-gradient(circle at 12% 8%, rgba(34, 211, 238, 0.08), transparent 36%),
-    radial-gradient(circle at 88% 12%, rgba(251, 113, 133, 0.07), transparent 38%),
-    radial-gradient(circle at 50% 95%, rgba(74, 222, 128, 0.05), transparent 42%);
+  --tooltip-bg: rgba(20, 19, 26, 0.92);
+  --grid-stroke: rgba(244, 244, 245, 0.08);
 }
 
 .main {
@@ -93,9 +92,9 @@
   display: inline-flex;
   align-items: center;
   padding: 0.25rem;
-  border-radius: 10px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--mb-well, var(--card-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
   overflow-x: auto;
   max-width: 100%;
 }
@@ -104,9 +103,9 @@
   display: inline-flex;
   align-items: center;
   padding: 0.25rem;
-  border-radius: 10px;
-  background: var(--accordion-summary-bg);
-  border: 1px solid var(--card-border);
+  border-radius: 11px;
+  background: var(--mb-well, var(--accordion-summary-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
   overflow-x: auto;
   max-width: 100%;
 }
@@ -188,12 +187,11 @@
 }
 
 .kpiPill {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.15rem 0.55rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 9999px;
-  background: var(--revou-yellow-light);
-  border: 1px solid var(--card-border);
+  color: var(--mb-ink, var(--revou-dark));
   font-variant-numeric: tabular-nums;
 }
 
@@ -390,7 +388,8 @@
 .chartWrap {
   position: relative;
   width: 100%;
-  margin-top: 0.4rem;
+  margin-top: 0.75rem;
+  padding: 0.85rem 0.75rem 0.45rem;
 }
 
 .chartScroll {
@@ -492,10 +491,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.7rem 0.85rem;
-  border-radius: 10px;
-  background: var(--accordion-summary-bg);
-  border: 1px solid var(--card-border);
+  padding: 0.75rem 0.9rem;
+  border-radius: 11px;
+  background: var(--mb-well, var(--accordion-summary-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
 }
 
 .rankList {
@@ -546,8 +545,9 @@
 .tableWrap {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
+  background: var(--mb-well, transparent);
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
+  border-radius: 12px;
   margin-top: 0.85rem;
 }
 
