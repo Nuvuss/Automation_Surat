@@ -16,7 +16,6 @@ import AppHeader from '@/components/AppHeader';
 import LetterForm from '@/components/LetterForm';
 import LetterPreview from '@/components/LetterPreview';
 import GoogleDocsModal from '@/components/GoogleDocsModal';
-import { downloadDocx, downloadLocDocx, buildPenawaranDocx, buildLocDocx } from '@/lib/docx-generator';
 import { exportBlobToGoogleDocs } from '@/lib/google-docs-exporter';
 import { trackLetterExport } from '@/lib/analytics-tracker';
 
@@ -257,6 +256,7 @@ export default function SuratPenawaranGenerator() {
     if (isExportingGdocs) return;
     setIsExportingGdocs(true);
     try {
+      const { buildPenawaranDocx, buildLocDocx } = await import('@/lib/docx-generator');
       const built = letterCategory === 'penawaran'
         ? await buildPenawaranDocx(documentPayload)
         : await buildLocDocx({
@@ -305,6 +305,7 @@ export default function SuratPenawaranGenerator() {
     if (isDownloading) return;
     setIsDownloading(true);
     try {
+      const { downloadDocx, downloadLocDocx } = await import('@/lib/docx-generator');
       const result = letterCategory === 'penawaran'
         ? await downloadDocx(documentPayload)
         : await downloadLocDocx({

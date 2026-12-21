@@ -1,13 +1,27 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
-import gsap from 'gsap';
-import { MotionConfig, motion, AnimatePresence } from 'motion/react';
-import TrafficChart from '@/components/dashboard/TrafficChart';
+import { LazyMotion, MotionConfig, m, AnimatePresence } from 'motion/react';
 import { MagicBentoBoard, MagicBentoCard, KpiSparkline } from '@/components/dashboard/MagicBentoBoard';
 import styles from './dashboard.module.css';
+
+const loadMotionFeatures = () => import('motion/react').then((res) => res.domMax);
+
+const TrafficChart = dynamic(() => import('@/components/dashboard/TrafficChart'), {
+  ssr: false,
+  loading: () => (
+    <MagicBentoCard as="section" className={styles.chartSkeleton}>
+      <div>
+        <h2 className={styles.sectionTitle}>Tren Traffic Unduhan &amp; Closed Won</h2>
+        <p className={styles.mutedText}>Memuat grafik tren...</p>
+      </div>
+      <div className={styles.chartSkeletonBar} />
+    </MagicBentoCard>
+  ),
+});
 
 const SMOOTH_EASE = [0.65, 0, 0.35, 1];
 const SMOOTH_TAB_TRANSITION = { duration: 0.32, ease: SMOOTH_EASE };
@@ -20,25 +34,35 @@ function AnimatedNumber({ value }) {
   useEffect(() => {
     const el = spanRef.current;
     if (!el) return;
+    const startVal = prevRef.current;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    if (reduced || startVal === value) {
       el.textContent = String(value);
       prevRef.current = value;
       return;
     }
-    const counter = { val: prevRef.current };
-    const tween = gsap.to(counter, {
-      val: value,
-      duration: 0.38,
-      ease: 'power2.out',
-      onUpdate: () => {
-        el.textContent = String(Math.round(counter.val));
-      },
-      onComplete: () => {
+
+    let rafId = 0;
+    const duration = 380;
+    const startTime = performance.now();
+
+    const step = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - (1 - t) * (1 - t); // power2.out
+      const current = startVal + (value - startVal) * eased;
+      el.textContent = String(Math.round(current));
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
         prevRef.current = value;
-      },
-    });
-    return () => tween.kill();
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+      prevRef.current = value;
+    };
   }, [value]);
 
   return <span ref={spanRef}>{value}</span>;
@@ -94,12 +118,11 @@ export default function DashboardPage() {
   const [flashRowId, setFlashRowId] = useState(null);
   const [toast, setToast] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const mainRef = useRef(null);
   const rangeCacheRef = useRef(new Map());
+  const inflightPrefetchRef = useRef(new Set());
   const toastTimerRef = useRef(null);
   const hasLoadedHistoryRef = useRef(false);
   const prevHistoryKeyRef = useRef('');
-  const prefetchedRangesRef = useRef(false);
 
   const showToast = useCallback((payload) => {
     setToast(payload);
@@ -113,25 +136,6 @@ export default function DashboardPage() {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, []);
-
-  // GSAP staggered entrance
-  useEffect(() => {
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || !mainRef.current) return;
-
-    const ctx = gsap.context(() => {
-      gsap.from('[data-gsap-reveal]', {
-        y: 16,
-        opacity: 0,
-        duration: 0.55,
-        stagger: 0.06,
-        ease: 'power2.inOut',
-        clearProps: 'transform,opacity',
-      });
-    }, mainRef);
-
-    return () => ctx.revert();
   }, []);
 
   useEffect(() => {
@@ -166,37 +170,40 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [historySearch, debouncedSearch]);
 
-  // Background prefetch for other time ranges so switching Daily/Weekly/Monthly/All is instant (0ms)
-  const prefetchOtherRanges = useCallback((activeRange, activeProgram) => {
-    const others = RANGE_TABS.map((t) => t.id).filter((id) => id !== activeRange);
-    others.forEach((r) => {
-      const key = `${r}::${activeProgram}`;
-      const existing = rangeCacheRef.current.get(key);
-      if (existing && Date.now() - existing.ts < CACHE_TTL_MS) return;
+  // On-hover / on-focus prefetch for a specific range tab (avoids 4x eager fan-out on initial load)
+  const prefetchRange = useCallback((targetRange) => {
+    if (!data.configured || targetRange === range) return;
+    const key = `${targetRange}::${program}`;
+    const existing = rangeCacheRef.current.get(key);
+    if (existing && Date.now() - existing.ts < CACHE_TTL_MS) return;
+    if (inflightPrefetchRef.current.has(key)) return;
 
-      const params = new URLSearchParams({
-        range: r,
-        program: activeProgram,
-        skipHistory: '1',
-      });
-      fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((json) => {
-          if (json && json.kpis) {
-            rangeCacheRef.current.set(key, {
-              ts: Date.now(),
-              configured: json.configured,
-              kpis: json.kpis,
-              buckets: json.buckets,
-              topLetters: json.topLetters,
-            });
-          }
-        })
-        .catch(() => {
-          // Silently ignore background prefetch errors
-        });
+    inflightPrefetchRef.current.add(key);
+    const params = new URLSearchParams({
+      range: targetRange,
+      program,
+      skipHistory: '1',
     });
-  }, []);
+    fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json && json.kpis) {
+          rangeCacheRef.current.set(key, {
+            ts: Date.now(),
+            configured: json.configured,
+            kpis: json.kpis,
+            buckets: json.buckets,
+            topLetters: json.topLetters,
+          });
+        }
+      })
+      .catch(() => {
+        // Silently ignore background prefetch errors
+      })
+      .finally(() => {
+        inflightPrefetchRef.current.delete(key);
+      });
+  }, [data.configured, range, program]);
 
   // Fetch KPIs, Chart & Top Letters (with 30s TTL cache + skipHistory after initial load)
   const fetchSummary = useCallback(async (signal, { force = false, includeHistory = false } = {}) => {
@@ -261,10 +268,6 @@ export default function DashboardPage() {
         topLetters: json.topLetters,
         ...(json.history ? { history: json.history } : {}),
       }));
-      if (!prefetchedRangesRef.current && json.configured) {
-        prefetchedRangesRef.current = true;
-        prefetchOtherRanges(range, program);
-      }
     } catch (err) {
       if (err?.name !== 'AbortError') {
         setErrorMsg(err?.message || 'Gagal memuat data dashboard.');
@@ -273,7 +276,7 @@ export default function DashboardPage() {
       setIsLoading(false);
       setIsChartTransitioning(false);
     }
-  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch, prefetchOtherRanges]);
+  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch]);
 
   // Single unified effect: skips history query when only range/program changes
   useEffect(() => {
@@ -295,7 +298,6 @@ export default function DashboardPage() {
 
   const handleRefresh = () => {
     rangeCacheRef.current.clear();
-    prefetchedRangesRef.current = false;
     setIsLoading(true);
     fetchSummary(undefined, { force: true, includeHistory: true });
   };
@@ -392,6 +394,7 @@ export default function DashboardPage() {
   };
 
   return (
+    <LazyMotion features={loadMotionFeatures} strict>
     <MotionConfig reducedMotion="user">
       <div className={styles.page}>
       <header className="app-header">
@@ -464,7 +467,7 @@ export default function DashboardPage() {
       </header>
 
       <MagicBentoBoard theme={theme}>
-      <main className={styles.main} ref={mainRef}>
+      <main className={styles.main}>
         {!data.configured && (
           <div className={styles.setupBanner}>
             <strong>Supabase belum dikonfigurasi.</strong> Tambahkan <code>SUPABASE_URL</code> dan{' '}
@@ -480,7 +483,7 @@ export default function DashboardPage() {
         )}
 
         {/* Global Period Tabs with Motion sliding pill */}
-        <section className={`${styles.toolbarRow} ${styles.stagger}`} data-gsap-reveal>
+        <section className={`${styles.toolbarRow} ${styles.stagger}`} style={{ '--stagger-i': 0 }}>
           <div className={styles.segmented} role="tablist" aria-label="Rentang Traffic">
             {RANGE_TABS.map((t) => {
               const isActive = range === t.id;
@@ -491,10 +494,12 @@ export default function DashboardPage() {
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setRange(t.id)}
+                  onMouseEnter={() => prefetchRange(t.id)}
+                  onFocus={() => prefetchRange(t.id)}
                   className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
                 >
                   {isActive && (
-                    <motion.span
+                    <m.span
                       layoutId="dashboardRangePill"
                       className={styles.tabPillBg}
                       transition={SMOOTH_TAB_TRANSITION}
@@ -510,7 +515,7 @@ export default function DashboardPage() {
 
         {/* 4 KPI Cards (MagicBento + Uniform Sparklines) */}
         <section className={styles.kpiGrid}>
-          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 1 }}>
             <div className={styles.kpiLabel}>Total Surat Didownload</div>
             <div className={styles.kpiValueRow}>
               <span className={styles.kpiValue}><AnimatedNumber value={kpis.total} /></span>
@@ -520,7 +525,7 @@ export default function DashboardPage() {
             <div className={styles.kpiSub}>{kpis.peakLabel}</div>
           </MagicBentoCard>
 
-          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 2 }}>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
               Surat Penawaran
@@ -533,7 +538,7 @@ export default function DashboardPage() {
             <div className={styles.kpiSub}>8 template offering</div>
           </MagicBentoCard>
 
-          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 3 }}>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
               Surat LoC
@@ -546,7 +551,7 @@ export default function DashboardPage() {
             <div className={styles.kpiSub}>9 program LoC</div>
           </MagicBentoCard>
 
-          <MagicBentoCard hoverLift className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 4 }}>
             <div className={styles.kpiLabel}>
               <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
               Closed Won
@@ -570,7 +575,7 @@ export default function DashboardPage() {
 
         {/* Most Used Features + Top Jenis Surat */}
         <section className={styles.splitGrid}>
-          <MagicBentoCard className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard className={styles.stagger} style={{ '--stagger-i': 6 }}>
             <h2 className={styles.sectionTitle}>Most Used Features</h2>
             <p className={styles.mutedText}>100% Stacked Comparison: Penawaran vs LoC</p>
 
@@ -612,7 +617,7 @@ export default function DashboardPage() {
             </div>
           </MagicBentoCard>
 
-          <MagicBentoCard className={styles.stagger} data-gsap-reveal>
+          <MagicBentoCard className={styles.stagger} style={{ '--stagger-i': 7 }}>
             <div className={styles.toolbarRow}>
               <div>
                 <h2 className={styles.sectionTitle}>Top Jenis Surat yang Didownload</h2>
@@ -665,7 +670,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Download History Table */}
-        <MagicBentoCard as="section" className={styles.stagger} data-gsap-reveal>
+        <MagicBentoCard as="section" className={styles.stagger} style={{ '--stagger-i': 8 }}>
           <div className={styles.toolbarRow}>
             <div>
               <h2 className={styles.sectionTitle}>History Surat yang Didownload</h2>
@@ -768,7 +773,7 @@ export default function DashboardPage() {
                         </td>
                         <td style={{ color: 'var(--revou-muted)' }}>{row.programName}</td>
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          <motion.button
+                          <m.button
                             type="button"
                             whileTap={{ scale: 0.94 }}
                             onMouseMove={handleWonMouseMove}
@@ -778,7 +783,7 @@ export default function DashboardPage() {
                             aria-pressed={row.isClosedWon}
                             className={`${styles.wonBtn} ${row.isClosedWon ? styles.wonBtnActive : ''} ${updatingId === row.id ? styles.wonBtnLoading : ''} ${flashRowId === row.id && row.isClosedWon ? styles.wonBtnJustWon : ''}`}
                           >
-                            <motion.span
+                            <m.span
                               key={updatingId === row.id ? 'spin-icon' : row.isClosedWon ? 'won-icon' : 'pending-icon'}
                               initial={{ scale: 0.7, opacity: 0.5 }}
                               animate={{ scale: 1, opacity: 1 }}
@@ -799,9 +804,9 @@ export default function DashboardPage() {
                                   <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                                 </svg>
                               )}
-                            </motion.span>
+                            </m.span>
                             <span>{updatingId === row.id ? 'Menyimpan...' : row.isClosedWon ? 'Closed Won' : 'Tandai Won'}</span>
-                          </motion.button>
+                          </m.button>
                         </td>
                       </tr>
                     );
@@ -845,7 +850,7 @@ export default function DashboardPage() {
 
       <AnimatePresence>
         {toast && (
-          <motion.div
+          <m.div
             className={styles.toast}
             role="status"
             aria-live="polite"
@@ -863,10 +868,11 @@ export default function DashboardPage() {
             >
               Batalkan
             </button>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
     </MotionConfig>
+    </LazyMotion>
   );
 }

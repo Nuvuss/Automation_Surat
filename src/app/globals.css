@@ -43,7 +43,7 @@
   --revou-primary: #F8FAFC;
   --revou-yellow-light: #2A2600;
 
-  --header-bg: rgba(17, 24, 39, 0.95);
+  --header-bg: #111827;
   --header-border: #1F2937;
   --sidebar-bg: #0E1422;
   --card-bg: #141B2D;
@@ -87,7 +87,6 @@ body {
   top: 0;
   z-index: 50;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  backdrop-filter: blur(10px);
   transition: background 0.25s ease, border-color 0.25s ease;
 }
 
@@ -482,6 +481,18 @@ body {
   background: #713F12;
   color: #FEF08A;
   border-color: #EAB308;
+}
+
+.pill-its {
+  background: #CCFBF1;
+  color: #0F766E;
+  border: 1px solid #5EEAD4;
+}
+
+[data-theme="dark"] .pill-its {
+  background: #134E4A;
+  color: #99F6E4;
+  border-color: #14B8A6;
 }
 
 .pill-loc {

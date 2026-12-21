@@ -453,15 +453,15 @@
 }
 
 .chartLineGlowP {
-  filter: drop-shadow(0 0 5px var(--glow-penawaran));
+  opacity: 0.98;
 }
 
 .chartLineGlowL {
-  filter: drop-shadow(0 0 5px var(--glow-loc));
+  opacity: 0.98;
 }
 
 .chartLineGlowW {
-  filter: drop-shadow(0 0 5px var(--glow-won));
+  opacity: 0.98;
 }
 
 .splitGrid {
@@ -762,16 +762,47 @@
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .stagger {
-  will-change: transform, opacity;
+  animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-i, 0) * 55ms);
+}
+
+@keyframes barGrowY {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+.barGrow {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: barGrowY 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--bar-i, 0) * 15ms);
+}
+
+.chartSkeleton {
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.chartSkeletonBar {
+  height: 220px;
+  border-radius: 12px;
+  background: var(--mb-well, var(--accordion-summary-bg));
+  border: 1px solid var(--mb-well-edge, var(--card-border));
+  opacity: 0.65;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .kpiCard:hover { transform: none !important; }
+  .stagger,
+  .barGrow { animation: none !important; }
 }
 
 @media (max-width: 1024px) {

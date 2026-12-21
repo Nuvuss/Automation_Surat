@@ -158,34 +158,40 @@ export function MagicBentoBoard({
     const wave = { x: 0, y: 0, t: -1, duration: 1.0, reach: 900 };
     const cardStateMap = new WeakMap();
 
-    let cards = [];
-    let rects = [];
+    let items = [];
     let bounds = null;
     let dirty = true;
     let raf = 0;
     let last = 0;
     let visible = true;
+    let isScrolling = false;
+    let scrollTimer = null;
 
     const getCardState = (card) => {
       let st = cardStateMap.get(card);
       if (!st) {
-        st = { hot: 0, written: {} };
+        st = { hot: 0, near: 0, writtenLight: {}, writtenBorder: {} };
         cardStateMap.set(card, st);
       }
       return st;
     };
 
-    const write = (el, st, prop, val) => {
-      if (st.written[prop] === val) return;
-      st.written[prop] = val;
+    const writeProp = (el, cache, prop, val) => {
+      if (!el || cache[prop] === val) return;
+      cache[prop] = val;
       el.style.setProperty(prop, val);
     };
 
     const measure = () => {
       dirty = false;
       bounds = root.getBoundingClientRect();
-      cards = Array.from(root.querySelectorAll('[data-mb-card]'));
-      rects = cards.map((card) => card.getBoundingClientRect());
+      const cardEls = Array.from(root.querySelectorAll('[data-mb-card]'));
+      items = cardEls.map((card) => ({
+        card,
+        lightEl: card.querySelector(':scope > .mb-fx > .mb-light'),
+        borderEl: card.querySelector(':scope > .mb-border'),
+        rect: card.getBoundingClientRect(),
+      }));
     };
 
     const startWave = (x, y) => {
@@ -256,14 +262,24 @@ export function MagicBentoBoard({
         }
       }
 
-      cards.forEach((card, i) => {
-        const rect = rects[i];
-        if (!rect) return;
+      const cullRadius = s.spotlightRadius + 90;
+      for (let i = 0; i < items.length; i++) {
+        const { card, lightEl, borderEl, rect } = items[i];
+        if (!rect) continue;
         const st = getCardState(card);
-        const lx = light.x - rect.left;
-        const ly = light.y - rect.top;
         const px = pointer.x - rect.left;
         const py = pointer.y - rect.top;
+        const dx = px < 0 ? -px : px > rect.width ? px - rect.width : 0;
+        const dy = py < 0 ? -py : py > rect.height ? py - rect.height : 0;
+        const isNearCard = pointer.inside && dx <= cullRadius && dy <= cullRadius;
+
+        // Skip cards completely outside spotlight radius when idle (prevents needless style/paint work)
+        if (!isNearCard && waveAlpha === 0 && st.hot === 0 && st.near === 0) {
+          continue;
+        }
+
+        const lx = light.x - rect.left;
+        const ly = light.y - rect.top;
         const inside = pointer.inside && px >= 0 && py >= 0 && px <= rect.width && py <= rect.height;
 
         const hotTarget = inside && s.enableSpotlight ? 1 : 0;
@@ -271,23 +287,30 @@ export function MagicBentoBoard({
         if (Math.abs(hotTarget - st.hot) < 0.002) st.hot = hotTarget;
         else busy = true;
 
-        write(card, st, '--mb-x', `${lx.toFixed(1)}px`);
-        write(card, st, '--mb-y', `${ly.toFixed(1)}px`);
-        write(card, st, '--mb-near', (s.enableBorderGlow ? light.near : 0).toFixed(3));
-        write(card, st, '--mb-hot', st.hot.toFixed(3));
-        write(card, st, '--mb-wx', `${(wave.x - rect.left).toFixed(1)}px`);
-        write(card, st, '--mb-wy', `${(wave.y - rect.top).toFixed(1)}px`);
-        write(card, st, '--mb-wr', `${waveRadius.toFixed(1)}px`);
-        write(card, st, '--mb-wa', waveAlpha.toFixed(3));
-      });
+        const cardNear = isNearCard && s.enableBorderGlow ? light.near : 0;
+        st.near = cardNear;
 
-      if (busy && visible) {
+        // Write CSS vars directly to leaf FX elements (never .mb-card parent) so table/SVG subtrees don't recalc
+        writeProp(lightEl, st.writtenLight, '--mb-x', `${lx.toFixed(1)}px`);
+        writeProp(lightEl, st.writtenLight, '--mb-y', `${ly.toFixed(1)}px`);
+        writeProp(lightEl, st.writtenLight, '--mb-hot', st.hot.toFixed(3));
+
+        writeProp(borderEl, st.writtenBorder, '--mb-x', `${lx.toFixed(1)}px`);
+        writeProp(borderEl, st.writtenBorder, '--mb-y', `${ly.toFixed(1)}px`);
+        writeProp(borderEl, st.writtenBorder, '--mb-near', cardNear.toFixed(3));
+        writeProp(borderEl, st.writtenBorder, '--mb-wx', `${(wave.x - rect.left).toFixed(1)}px`);
+        writeProp(borderEl, st.writtenBorder, '--mb-wy', `${(wave.y - rect.top).toFixed(1)}px`);
+        writeProp(borderEl, st.writtenBorder, '--mb-wr', `${waveRadius.toFixed(1)}px`);
+        writeProp(borderEl, st.writtenBorder, '--mb-wa', waveAlpha.toFixed(3));
+      }
+
+      if (busy && visible && !isScrolling) {
         raf = requestAnimationFrame(frame);
       }
     };
 
     const wake = () => {
-      if (raf || !visible) return;
+      if (raf || !visible || isScrolling) return;
       last = performance.now();
       raf = requestAnimationFrame(frame);
     };
@@ -296,7 +319,7 @@ export function MagicBentoBoard({
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.inside = true;
-      wake();
+      if (!isScrolling) wake();
     };
 
     const onPointerOut = (e) => {
@@ -317,8 +340,17 @@ export function MagicBentoBoard({
     };
 
     const onScroll = () => {
-      // Only mark rects dirty; defer re-measure & repaint until pointer moves after scroll
+      // Pause rAF and defer layout measurement completely while scrolling for 60fps native scroll
       dirty = true;
+      isScrolling = true;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        isScrolling = false;
+      }, 150);
     };
 
     const onResize = () => {
@@ -350,6 +382,7 @@ export function MagicBentoBoard({
 
     return () => {
       cancelAnimationFrame(raf);
+      if (scrollTimer) clearTimeout(scrollTimer);
       resizeObserver?.disconnect();
       visibility?.disconnect();
       window.removeEventListener('pointermove', onPointerMove);

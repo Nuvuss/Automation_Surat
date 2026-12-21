@@ -326,7 +326,189 @@ export async function buildPenawaranDocx({
       ] : []),
     );
 
-    if (templateType === 'itb_ds') {
+    if (templateType === 'its_ops') {
+      bodyParagraphs.push(
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 140, line: 260 },
+          children: [
+            new TextRun({ text: 'Perkenalkan, kami dari ', size: 22 }),
+            new TextRun({ text: 'RevoU (PT Revolusi Cita Edukasi)', bold: true, size: 22 }),
+            new TextRun({ text: ', perusahaan edtech yang berfokus pada pengembangan kompetensi profesional di bidang digital. Bersama universitas terkemuka di Indonesia, RevoU menghadirkan program upskilling yang memadukan pembelajaran akademis dengan praktik di dunia industri.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 140, line: 260 },
+          children: [
+            new TextRun({ text: 'Pemanfaatan AI dan otomatisasi kini makin berperan dalam efisiensi operasional dan pengambilan keputusan di perusahaan. Karena itu, kami ingin menawarkan program berikut untuk dipertimbangkan oleh ', size: 22 }),
+            new TextRun({ text: effectiveCompany, bold: true, size: 22 }),
+            ...(effectiveEmployee ? [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu: ', size: 22 }),
+              new TextRun({ text: effectiveEmployee, bold: true, size: 22 }),
+              new TextRun({ text: '.', size: 22 }),
+            ] : [
+              new TextRun({ text: ' bagi pengembangan kompetensi karyawan Bapak/Ibu.', size: 22 }),
+            ]),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 140, line: 260 },
+          children: [
+            new TextRun({ text: 'Program AI for Leaders Smart Operations (RevoU x ITS)', bold: true, size: 22 }),
+            new TextRun({ text: ' dirancang untuk para pemimpin dan pengelola operasional yang ingin menerapkan AI dan workflow automation di pekerjaan sehari-hari. Peserta belajar langsung dari praktisi industri dan dosen ITS, dengan pendekatan yang praktis dan dekat dengan kebutuhan bisnis.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 80, line: 260 },
+          children: [
+            new TextRun({ text: 'Selama program berlangsung, peserta akan belajar secara bertahap,', bold: true, size: 22 }),
+            new TextRun({ text: ' mulai dari diagnosa hingga siap rollout:', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 40, line: 260 },
+          children: [
+            new TextRun({ text: 'Diagnose', bold: true, italics: true, size: 22 }),
+            new TextRun({ text: ': peserta mencari area di mana AI memberi nilai bagi perusahaan, memetakan proses kerja, serta mengecek kesiapan data dan KPI.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 40, line: 260 },
+          children: [
+            new TextRun({ text: 'Redesign', bold: true, italics: true, size: 22 }),
+            new TextRun({ text: ': peserta membuat asisten AI dengan Claude dan Gemini, merancang ulang workflow, membangun automation dengan n8n, dan mempelajari smart operations langsung dari ITS.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 40, line: 260 },
+          children: [
+            new TextRun({ text: 'Scale', bold: true, italics: true, size: 22 }),
+            new TextRun({ text: ': peserta menjalankan implementasi awal di tempat kerja untuk memahami risiko sebelum rollout.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 100, line: 260 },
+          children: [
+            new TextRun({ text: 'Capstone, Defend', bold: true, italics: true, size: 22 }),
+            new TextRun({ text: ': peserta merampungkan rencana bersama mentor, mempresentasikannya di hadapan panel, lalu mengikuti graduation day.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 80, line: 260 },
+          children: [
+            new TextRun({ text: 'Setiap tahap ditutup dengan checkpoint bersama mentor, sehingga perkembangan project peserta terus terpantau.', size: 22 }),
+          ],
+        }),
+
+        // PAGE 2: Clean Page Break
+        new Paragraph({
+          children: [new PageBreak()],
+        }),
+        new Paragraph({
+          spacing: { before: 40, after: 80, line: 260 },
+          children: [new TextRun({ text: 'Detail Program:', bold: true, size: 22 })],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Durasi : ', bold: true, size: 22 }),
+            new TextRun({ text: '12 minggu, mulai ', size: 22 }),
+            new TextRun({ text: startDate, size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Format : ', bold: true, size: 22 }),
+            new TextRun({ text: currentTemplate.format, size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Sesi Online : ', bold: true, size: 22 }),
+            new TextRun({ text: currentTemplate.onlineSchedule, size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Sertifikasi : ', bold: true, size: 22 }),
+            new TextRun({ text: currentTemplate.certification, size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 120, line: 260 },
+          children: [
+            new TextRun({ text: 'Biaya : ', bold: true, size: 22 }),
+            new TextRun({ text: normalPrice, strike: true, color: '4B5563', size: 22 }),
+            new TextRun({ text: ' ', size: 22 }),
+            new TextRun({ text: fullPromoPrice, bold: true, size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { before: 100, after: 80, line: 260 },
+          children: [new TextRun({ text: 'Manfaat setelah program selesai:', bold: true, size: 22 })],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Peserta mampu mendiagnosa bottleneck yang lambat di proses kerja perusahaan.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Peserta mampu membuat AI Operational Transformation Plan dan membuat sendiri Asisten AI custom atau automation AI yang terhubung dengan KPI operasional.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Peserta mampu merancang ulang workflow dan membangun automation AI yang bisa diaudit, dengan human checkpoint yang tetap terjaga.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 30, line: 260 },
+          children: [
+            new TextRun({ text: 'Peserta mampu menyusun business case beserta keputusan build, buy, atau partner.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          bullet: { level: 0 },
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 100, line: 260 },
+          children: [
+            new TextRun({ text: 'Yaitu rencana yang sudah diuji lewat pilot implementation, lengkap dengan business case dan roadmap rollout.', size: 22 }),
+          ],
+        })
+      );
+    } else if (templateType === 'itb_ds') {
       bodyParagraphs.push(
         new Paragraph({
           alignment: AlignmentType.JUSTIFIED,
@@ -1882,7 +2064,28 @@ export async function buildPenawaranDocx({
     }
 
     // Closing paragraphs on Page 2
-    if (templateType === 'itb_ds') {
+    if (templateType === 'its_ops') {
+      bodyParagraphs.push(
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { before: 100, after: 120, line: 260 },
+          children: [
+            new TextRun({ text: 'Kami percaya program ini dapat memberi nilai tambah bagi ', size: 22 }),
+            new TextRun({ text: effectiveCompany, bold: true, size: 22 }),
+            new TextRun({ text: ', khususnya dalam memperkuat kapabilitas para pemimpin operasional di tengah perkembangan teknologi AI.', size: 22 }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 140, line: 260 },
+          children: [
+            new TextRun({ text: 'Demikian penawaran ini kami sampaikan. Terima kasih atas waktu dan perhatian Bapak/Ibu. Kami berharap dapat berkolaborasi dengan ', size: 22 }),
+            new TextRun({ text: effectiveCompany, bold: true, size: 22 }),
+            new TextRun({ text: ' dalam mendukung pengembangan kompetensi karyawan.', size: 22 }),
+          ],
+        })
+      );
+    } else if (templateType === 'itb_ds') {
       bodyParagraphs.push(
         new Paragraph({
           alignment: AlignmentType.JUSTIFIED,

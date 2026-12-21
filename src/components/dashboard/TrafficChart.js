@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import gsap from 'gsap';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { OFFERING_PROGRAMS, LOC_PROGRAMS } from '@/config/templates';
 import { MagicBentoCard } from '@/components/dashboard/MagicBentoBoard';
 import styles from '@/app/dashboard/dashboard.module.css';
@@ -136,45 +135,32 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
   const hasEnoughBuckets = buckets.length >= 2;
 
   useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg || !hasEnoughBuckets) return;
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!hasEnoughBuckets || chartType !== 'line') return;
+    const rect = clipRectRef.current;
+    if (!rect) return;
     const targetWidth = widthRef.current;
-
-    if (chartType === 'line') {
-      const rect = clipRectRef.current;
-      if (!rect) return;
-      if (reduced) {
-        rect.setAttribute('width', String(targetWidth));
-        return;
-      }
-      const tween = gsap.fromTo(
-        rect,
-        { attr: { width: 0 } },
-        { attr: { width: targetWidth }, duration: 0.42, ease: 'power2.out' }
-      );
-      return () => tween.kill();
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      rect.setAttribute('width', String(targetWidth));
+      return;
     }
 
-    // Stacked bar grow animation
-    if (reduced) return;
-    const ctx = gsap.context(() => {
-      const bars = svg.querySelectorAll('[data-stack-bar]');
-      if (bars.length) {
-        gsap.fromTo(
-          bars,
-          { scaleY: 0, transformOrigin: '50% 100%' },
-          {
-            scaleY: 1,
-            duration: 0.38,
-            stagger: 0.015,
-            ease: 'power2.out',
-            clearProps: 'transform',
-          }
-        );
+    let rafId = 0;
+    const duration = 420;
+    const startTime = performance.now();
+    rect.setAttribute('width', '0');
+
+    const tick = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - (1 - t) * (1 - t); // power2.out
+      rect.setAttribute('width', String(Math.round(targetWidth * eased)));
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
       }
-    }, svgRef);
-    return () => ctx.revert();
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [bucketsKey, hasEnoughBuckets, seriesKey, chartType]);
 
   // Coordinates for Line mode vs Bar mode
@@ -199,8 +185,53 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
     y: padTop + chartH - (b.won / maxVal) * chartH,
   }));
 
-  const linePath = (pts) =>
-    pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  // Fritsch-Carlson Monotone Cubic Spline (smooth curve with zero overshoot below 0)
+  const linePath = (pts) => {
+    const n = pts.length;
+    if (n === 0) return '';
+    if (n === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+
+    const slopes = [];
+    for (let i = 0; i < n - 1; i++) {
+      const dx = pts[i + 1].x - pts[i].x || 1;
+      slopes.push((pts[i + 1].y - pts[i].y) / dx);
+    }
+
+    const tangents = pts.map((_, i) => {
+      if (i === 0) return slopes[0];
+      if (i === n - 1) return slopes[n - 2];
+      return slopes[i - 1] * slopes[i] > 0 ? (slopes[i - 1] + slopes[i]) / 2 : 0;
+    });
+
+    for (let i = 0; i < n - 1; i++) {
+      if (slopes[i] === 0) {
+        tangents[i] = 0;
+        tangents[i + 1] = 0;
+        continue;
+      }
+      const a = tangents[i] / slopes[i];
+      const b = tangents[i + 1] / slopes[i];
+      const len = a * a + b * b;
+      if (len > 9) {
+        const scale = 3 / Math.sqrt(len);
+        tangents[i] = scale * a * slopes[i];
+        tangents[i + 1] = scale * b * slopes[i];
+      }
+    }
+
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const third = (p1.x - p0.x) / 3;
+      const c1x = p0.x + third;
+      const c1y = Math.min(baseY, Math.max(padTop, p0.y + tangents[i] * third));
+      const c2x = p1.x - third;
+      const c2y = Math.min(baseY, Math.max(padTop, p1.y - tangents[i + 1] * third));
+      d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+    return d;
+  };
   const areaPath = (pts) =>
     `${linePath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
 
@@ -223,7 +254,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
   };
 
   return (
-    <MagicBentoCard as="section" allowOverflow className={styles.stagger} data-gsap-reveal>
+    <MagicBentoCard as="section" allowOverflow className={styles.stagger} style={{ '--stagger-i': 5 }}>
       {isTransitioning && (
         <div className={styles.chartLoadingTrack} aria-hidden="true">
           <div className={styles.chartLoadingBar} />
@@ -250,7 +281,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
               className={`${styles.tabBtn} ${chartType === 'line' ? styles.tabBtnActive : ''}`}
             >
               {chartType === 'line' && (
-                <motion.span
+                <m.span
                   layoutId="trafficChartTypePill"
                   className={styles.tabPillBg}
                   transition={SMOOTH_TAB_TRANSITION}
@@ -272,7 +303,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
               className={`${styles.tabBtn} ${chartType === 'stacked-bar' ? styles.tabBtnActive : ''}`}
             >
               {chartType === 'stacked-bar' && (
-                <motion.span
+                <m.span
                   layoutId="trafficChartTypePill"
                   className={styles.tabPillBg}
                   transition={SMOOTH_TAB_TRANSITION}
@@ -313,9 +344,8 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
 
             <AnimatePresence>
               {comboOpen && (
-                <motion.div
+                <m.div
                   className={styles.comboMenu}
-                  data-lenis-prevent
                   role="listbox"
                   aria-label="Pilih Jenis Surat dan Program"
                   initial={{ opacity: 0, y: -6, scale: 0.98 }}
@@ -325,7 +355,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     {comboCategory === null ? (
-                      <motion.div
+                      <m.div
                         key="combo-level-1"
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
@@ -380,9 +410,9 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                             </svg>
                           </span>
                         </button>
-                      </motion.div>
+                      </m.div>
                     ) : (
-                      <motion.div
+                      <m.div
                         key={`combo-level-2-${comboCategory}`}
                         initial={{ opacity: 0, x: 10 }}
                         animate={{ opacity: 1, x: 0 }}
@@ -419,10 +449,10 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                             </button>
                           );
                         })}
-                      </motion.div>
+                      </m.div>
                     )}
                   </AnimatePresence>
-                </motion.div>
+                </m.div>
               )}
             </AnimatePresence>
           </div>
@@ -444,7 +474,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                   className={`${styles.tabBtn} ${isMatch ? styles.tabBtnActive : ''}`}
                 >
                   {isMatch && (
-                    <motion.span
+                    <m.span
                       layoutId="trafficSeriesPill"
                       className={styles.tabPillBg}
                       transition={SMOOTH_TAB_TRANSITION}
@@ -507,15 +537,15 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                   <rect ref={clipRectRef} x="0" y="0" width={width} height={height} />
                 </clipPath>
                 <linearGradient id="gradPenawaran" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--c-penawaran)" stopOpacity="0.16" />
+                  <stop offset="0%" stopColor="var(--c-penawaran)" stopOpacity="0.2" />
                   <stop offset="100%" stopColor="var(--c-penawaran)" stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="gradLoc" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--c-loc)" stopOpacity="0.12" />
+                  <stop offset="0%" stopColor="var(--c-loc)" stopOpacity="0.15" />
                   <stop offset="100%" stopColor="var(--c-loc)" stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="gradWon" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--c-won)" stopOpacity="0.14" />
+                  <stop offset="0%" stopColor="var(--c-won)" stopOpacity="0.17" />
                   <stop offset="100%" stopColor="var(--c-won)" stopOpacity="0" />
                 </linearGradient>
               </defs>
@@ -581,13 +611,21 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
 
               {chartType === 'line' ? (
                 <>
-                  {/* Clean glowing solid lines (no permanent dots) */}
+                  {/* Clean glowing solid lines (SVG under-stroke glow — zero GPU Gaussian blur cost) */}
                   <g clipPath="url(#chartRevealClip)">
                     {visibleSeries.penawaran && (
                       <>
                         <path d={areaPath(ptsP)} fill="url(#gradPenawaran)" />
                         <path
-                          className={styles.chartLineGlowP}
+                          d={linePath(ptsP)}
+                          fill="none"
+                          stroke="var(--c-penawaran)"
+                          strokeWidth="6"
+                          strokeOpacity="0.18"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
                           d={linePath(ptsP)}
                           fill="none"
                           stroke="var(--c-penawaran)"
@@ -602,7 +640,15 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                       <>
                         <path d={areaPath(ptsL)} fill="url(#gradLoc)" />
                         <path
-                          className={styles.chartLineGlowL}
+                          d={linePath(ptsL)}
+                          fill="none"
+                          stroke="var(--c-loc)"
+                          strokeWidth="6"
+                          strokeOpacity="0.18"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
                           d={linePath(ptsL)}
                           fill="none"
                           stroke="var(--c-loc)"
@@ -617,7 +663,15 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                       <>
                         <path d={areaPath(ptsW)} fill="url(#gradWon)" />
                         <path
-                          className={styles.chartLineGlowW}
+                          d={linePath(ptsW)}
+                          fill="none"
+                          stroke="var(--c-won)"
+                          strokeWidth="6"
+                          strokeOpacity="0.18"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
                           d={linePath(ptsW)}
                           fill="none"
                           stroke="var(--c-won)"
@@ -703,7 +757,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                 </>
               ) : (
                 /* Stacked Bar Mode: Penawaran + LoC stacked, Closed Won companion thin bar */
-                <g>
+                <g key={`bars-${bucketsKey}-${seriesKey}`}>
                   {buckets.map((b, i) => {
                     const cx = getX(i);
                     const isHovered = hoveredIdx === i;
@@ -728,8 +782,8 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                       <g key={`bar-${i}`} opacity={hoveredIdx !== null && !isHovered ? 0.55 : 1} style={{ transition: 'opacity 0.15s ease' }}>
                         {locH > 0 && (
                           <rect
-                            data-stack-bar
-                            className={isHovered ? styles.chartLineGlowL : undefined}
+                            className={`${styles.barGrow} ${isHovered ? styles.chartLineGlowL : ''}`}
+                            style={{ '--bar-i': i }}
                             x={groupStartX}
                             y={locY}
                             width={mainBarW}
@@ -740,8 +794,8 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                         )}
                         {penH > 0 && (
                           <rect
-                            data-stack-bar
-                            className={isHovered ? styles.chartLineGlowP : undefined}
+                            className={`${styles.barGrow} ${isHovered ? styles.chartLineGlowP : ''}`}
+                            style={{ '--bar-i': i }}
                             x={groupStartX}
                             y={penY}
                             width={mainBarW}
@@ -752,8 +806,8 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                         )}
                         {wonH > 0 && (
                           <rect
-                            data-stack-bar
-                            className={isHovered ? styles.chartLineGlowW : undefined}
+                            className={`${styles.barGrow} ${isHovered ? styles.chartLineGlowW : ''}`}
+                            style={{ '--bar-i': i }}
                             x={wonX}
                             y={wonY}
                             width={wonBarW}
@@ -810,7 +864,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
         {/* Frosted Elevated Tooltip (Reference Style) */}
         <AnimatePresence>
           {hoveredBucket && (
-            <motion.div
+            <m.div
               className={styles.tooltip}
               initial={{ opacity: 0, y: 6, left: tooltipLeft }}
               animate={{ opacity: 1, y: 0, left: tooltipLeft }}
@@ -854,7 +908,7 @@ export default function TrafficChart({ buckets = [], program, onProgramChange, i
                   {hoveredBucket.penawaran + hoveredBucket.loc}
                 </strong>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

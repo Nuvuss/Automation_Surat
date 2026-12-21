@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin, getProgramDisplayName } from '@/lib/supabase-server';
+import { OFFERING_PROGRAMS, LOC_PROGRAMS } from '@/config/templates';
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -107,10 +108,12 @@ function buildBuckets(rows, range, nowMs) {
     return buckets;
   }
 
-  // All-time grouped chronologically by month; fall back to weekly buckets if < 2 months
+  // All-time grouped chronologically by month; if < 2 months, build full daily span from earliest record to today
   const monthMap = new Map();
+  let earliestTs = nowMs;
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i];
+    if (r._ts < earliestTs) earliestTs = r._ts;
     const dt = toWibDate(r._ts);
     const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()).padStart(2, '0')}`;
     if (!monthMap.has(key)) {
@@ -126,7 +129,45 @@ function buildBuckets(rows, range, nowMs) {
   if (monthMap.size >= 2) {
     return Array.from(monthMap.values());
   }
-  return buildBuckets(rows, 'weekly', nowMs);
+
+  if (rows.length === 0) {
+    return buildBuckets(rows, 'weekly', nowMs);
+  }
+
+  const earliestDayMs = getWibStartOfDayMs(toWibDate(earliestTs));
+  const startMs = Math.min(earliestDayMs, startTodayMs - 6 * DAY_MS);
+  const dayCount = Math.max(7, Math.floor((startTodayMs - startMs) / DAY_MS) + 1);
+  const tickStep = dayCount <= 10 ? 1 : dayCount <= 18 ? 2 : 5;
+  const buckets = new Array(dayCount);
+
+  for (let i = 0; i < dayCount; i++) {
+    const dFromEnd = dayCount - 1 - i;
+    const bucketStart = startMs + i * DAY_MS;
+    const dt = toWibDate(bucketStart);
+    const shortDate = formatWibShortDate(dt);
+    const weekdayDate = formatWibWeekdayDate(dt);
+    const label = dayCount <= 7 ? weekdayDate : shortDate;
+    const fullLabel = `${weekdayDate} ${shortDate.split(' ')[1]}`;
+    buckets[i] = {
+      label,
+      fullLabel,
+      showTick: dFromEnd % tickStep === 0 || i === 0 || dFromEnd === 0,
+      penawaran: 0,
+      loc: 0,
+      won: 0,
+    };
+  }
+
+  for (const r of rows) {
+    const idx = Math.floor((r._ts - startMs) / DAY_MS);
+    if (idx >= 0 && idx < dayCount) {
+      if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
+      else if (r.letter_category === 'loc') buckets[idx].loc++;
+      if (r.is_closed_won) buckets[idx].won++;
+    }
+  }
+
+  return buckets;
 }
 
 export async function GET(request) {
@@ -198,12 +239,36 @@ export async function GET(request) {
     }
 
     if (historySearch) {
-      historyPromise = histQuery.limit(1000).then(({ data, error }) => ({ data, error, isSearch: true }));
-    } else {
-      const from = (historyPage - 1) * HISTORY_PAGE_SIZE;
-      const to = from + HISTORY_PAGE_SIZE - 1;
-      historyPromise = histQuery.range(from, to).then(({ data, count, error }) => ({ data, count, error, isSearch: false }));
+      // Sanitize PostgREST filter delimiters while preserving normal search text
+      const safeTerm = historySearch.replace(/[,()%*]/g, ' ').trim();
+      const matchingTypeIds = Array.from(
+        new Set(
+          [...OFFERING_PROGRAMS, ...LOC_PROGRAMS]
+            .filter(
+              (p) =>
+                p.name.toLowerCase().includes(historySearch) ||
+                p.id.toLowerCase().includes(historySearch)
+            )
+            .map((p) => p.id)
+        )
+      );
+
+      const orClauses = [];
+      if (safeTerm) {
+        orClauses.push(`company_name.ilike.%${safeTerm}%`);
+        orClauses.push(`letter_type.ilike.%${safeTerm}%`);
+      }
+      if (matchingTypeIds.length > 0) {
+        orClauses.push(`letter_type.in.(${matchingTypeIds.join(',')})`);
+      }
+      if (orClauses.length > 0) {
+        histQuery = histQuery.or(orClauses.join(','));
+      }
     }
+
+    const from = (historyPage - 1) * HISTORY_PAGE_SIZE;
+    const to = from + HISTORY_PAGE_SIZE - 1;
+    historyPromise = histQuery.range(from, to).then(({ data, count, error }) => ({ data, count, error }));
   }
 
   const [aggResult, histResult] = await Promise.all([aggQuery, historyPromise]);
@@ -282,24 +347,8 @@ export async function GET(request) {
       console.error('Supabase history query error:', histResult.error.message);
       return NextResponse.json({ ok: false, error: 'Gagal memuat history.' }, { status: 500 });
     }
-    let historyRows = [];
-    let historyTotal = 0;
-    if (histResult.isSearch) {
-      const matched = (histResult.data || []).filter((r) => {
-        const progName = getProgramDisplayName(r.letter_category, r.letter_type).toLowerCase();
-        return (
-          (r.company_name || '').toLowerCase().includes(historySearch) ||
-          progName.includes(historySearch) ||
-          r.letter_type.toLowerCase().includes(historySearch)
-        );
-      });
-      historyTotal = matched.length;
-      const startIdx = (historyPage - 1) * HISTORY_PAGE_SIZE;
-      historyRows = matched.slice(startIdx, startIdx + HISTORY_PAGE_SIZE);
-    } else {
-      historyRows = histResult.data || [];
-      historyTotal = histResult.count || 0;
-    }
+    const historyRows = histResult.data || [];
+    const historyTotal = histResult.count || 0;
     const totalPages = Math.max(1, Math.ceil(historyTotal / HISTORY_PAGE_SIZE));
     historyPayload = {
       rows: historyRows.map((r) => ({

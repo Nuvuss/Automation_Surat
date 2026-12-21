@@ -293,7 +293,44 @@ export default function LetterPreview({
                   </p>
                 )}
 
-                {templateType === 'itb_ds' ? (
+                {templateType === 'its_ops' ? (
+                  <>
+                    <p className="letter-paragraph">
+                      Perkenalkan, kami dari <strong>RevoU (PT Revolusi Cita Edukasi)</strong>, perusahaan edtech yang berfokus pada pengembangan kompetensi profesional di bidang digital. Bersama universitas terkemuka di Indonesia, RevoU menghadirkan program upskilling yang memadukan pembelajaran akademis dengan praktik di dunia industri.
+                    </p>
+
+                    <p className="letter-paragraph">
+                      Pemanfaatan AI dan otomatisasi kini makin berperan dalam efisiensi operasional dan pengambilan keputusan di perusahaan. Karena itu, kami ingin menawarkan program berikut untuk dipertimbangkan oleh <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> bagi pengembangan kompetensi karyawan Bapak/Ibu{effectiveEmployee ? <>: <HighlightSpan><strong>{effectiveEmployee}</strong></HighlightSpan>.</> : '.'}
+                    </p>
+
+                    <p className="letter-paragraph">
+                      <strong>Program AI for Leaders Smart Operations (RevoU x ITS)</strong> dirancang untuk para pemimpin dan pengelola operasional yang ingin menerapkan AI dan workflow automation di pekerjaan sehari-hari. Peserta belajar langsung dari praktisi industri dan dosen ITS, dengan pendekatan yang praktis dan dekat dengan kebutuhan bisnis.
+                    </p>
+
+                    <div className="letter-paragraph" style={{ marginBottom: '6px' }}>
+                      <strong>Selama program berlangsung, peserta akan belajar secara bertahap,</strong> mulai dari diagnosa hingga siap rollout:
+                    </div>
+
+                    <ul className="letter-list">
+                      <li>
+                        <strong><em>Diagnose</em></strong>: peserta mencari area di mana AI memberi nilai bagi perusahaan, memetakan proses kerja, serta mengecek kesiapan data dan KPI.
+                      </li>
+                      <li>
+                        <strong><em>Redesign</em></strong>: peserta membuat asisten AI dengan Claude dan Gemini, merancang ulang workflow, membangun automation dengan n8n, dan mempelajari smart operations langsung dari ITS.
+                      </li>
+                      <li>
+                        <strong><em>Scale</em></strong>: peserta menjalankan implementasi awal di tempat kerja untuk memahami risiko sebelum rollout.
+                      </li>
+                      <li>
+                        <strong><em>Capstone, Defend</em></strong>: peserta merampungkan rencana bersama mentor, mempresentasikannya di hadapan panel, lalu mengikuti graduation day.
+                      </li>
+                    </ul>
+
+                    <p className="letter-paragraph" style={{ marginBottom: 0 }}>
+                      Setiap tahap ditutup dengan checkpoint bersama mentor, sehingga perkembangan project peserta terus terpantau.
+                    </p>
+                  </>
+                ) : templateType === 'itb_ds' ? (
                   <>
                     <p className="letter-paragraph">
                       Perkenalkan, kami dari RevoU (PT Revolusi Cita Edukasi), perusahaan <em>ed-tech</em> yang fokus pada pengembangan kompetensi profesional di bidang digital. Melalui kolaborasi dengan Institut Teknologi Bandung (ITB), RevoU menghadirkan program <em>upskilling</em> yang memadukan pembelajaran akademis dengan praktik dan kebutuhan dunia industri.
@@ -669,7 +706,61 @@ export default function LetterPreview({
                   </div>
                 </header>
 
-                {templateType === 'itb_ds' ? (
+                {templateType === 'its_ops' ? (
+                  <>
+                    {/* Detail Program for ITS Smart Operations */}
+                    <div className="section-subtitle">
+                      <strong>Detail Program:</strong>
+                    </div>
+                    <ul className="letter-list" style={{ marginBottom: '14px' }}>
+                      <li>
+                        <strong>Durasi</strong> : 12 minggu, mulai <HighlightSpan>{startDate}</HighlightSpan>
+                      </li>
+                      <li>
+                        <strong>Format</strong> : {currentTemplate.format}
+                      </li>
+                      <li>
+                        <strong>Sesi Online</strong> : {currentTemplate.onlineSchedule}
+                      </li>
+                      <li>
+                        <strong>Sertifikasi</strong> : {currentTemplate.certification}
+                      </li>
+                      <li>
+                        <strong>Biaya</strong> : <span className="price-strike">{normalPrice}</span> <HighlightSpan><strong>{fullPromoPrice}</strong></HighlightSpan>
+                      </li>
+                    </ul>
+
+                    {/* Manfaat setelah program selesai */}
+                    <div className="section-subtitle">
+                      <strong>Manfaat setelah program selesai:</strong>
+                    </div>
+                    <ul className="letter-list">
+                      <li>
+                        Peserta mampu mendiagnosa bottleneck yang lambat di proses kerja perusahaan.
+                      </li>
+                      <li>
+                        Peserta mampu membuat AI Operational Transformation Plan dan membuat sendiri Asisten AI custom atau automation AI yang terhubung dengan KPI operasional.
+                      </li>
+                      <li>
+                        Peserta mampu merancang ulang workflow dan membangun automation AI yang bisa diaudit, dengan human checkpoint yang tetap terjaga.
+                      </li>
+                      <li>
+                        Peserta mampu menyusun business case beserta keputusan build, buy, atau partner.
+                      </li>
+                      <li>
+                        Yaitu rencana yang sudah diuji lewat pilot implementation, lengkap dengan business case dan roadmap rollout.
+                      </li>
+                    </ul>
+
+                    <p className="letter-paragraph">
+                      Kami percaya program ini dapat memberi nilai tambah bagi <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan>, khususnya dalam memperkuat kapabilitas para pemimpin operasional di tengah perkembangan teknologi AI.
+                    </p>
+
+                    <p className="letter-paragraph">
+                      Demikian penawaran ini kami sampaikan. Terima kasih atas waktu dan perhatian Bapak/Ibu. Kami berharap dapat berkolaborasi dengan <HighlightSpan><strong>{effectiveCompany}</strong></HighlightSpan> dalam mendukung pengembangan kompetensi karyawan.
+                    </p>
+                  </>
+                ) : templateType === 'itb_ds' ? (
                   <>
                     {/* Detail Program for ITB Data Science */}
                     <div className="section-subtitle">

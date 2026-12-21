@@ -275,7 +275,9 @@ export default function LetterForm({
                       ? 'Contoh: Yudithia Aprilinda'
                       : templateType === 'itb_ds'
                         ? 'Contoh: Nanik Ambar Suharyanti'
-                        : ''}
+                        : templateType === 'its_ops'
+                          ? 'Contoh: [Nama karyawan]'
+                          : ''}
                 </span>
               </label>
               <input
@@ -289,7 +291,9 @@ export default function LetterForm({
                       ? 'Yudithia Aprilinda'
                       : templateType === 'itb_ds'
                         ? 'Nanik Ambar Suharyanti'
-                        : '______'
+                        : templateType === 'its_ops'
+                          ? '[Nama karyawan]'
+                          : '______'
                 }
                 value={employeeName}
                 onChange={(e) => setEmployeeName(e.target.value)}

@@ -4,19 +4,20 @@ export const LETTER_CATEGORIES = {
   LOC: 'loc',
 };
 
-// 8 Offering Programs (Surat Penawaran)
+// 9 Offering Programs (Surat Penawaran)
 export const OFFERING_PROGRAMS = [
   { id: 'itb', name: 'RevoU X ITB (Data-Driven & AI Decision Making)' },
   { id: 'itb_ds', name: 'RevoU X ITB (Applied Data Science with AI)' },
   { id: 'binus', name: 'RevoU X BINUS (Applied AI, Analytics & Automation)' },
   { id: 'ui_fin', name: 'RevoU X UI (AI-Enabled Strategic Finance)' },
+  { id: 'its_ops', name: 'RevoU X ITS (AI for Leaders: Smart Operations)' },
   { id: 'hr', name: 'Strategic HR with AI (RevoU Executive Program)' },
   { id: 'fsda', name: 'Full Stack Data Analytics (RevoU FSDA)' },
   { id: 'fsdm', name: 'Full Stack Digital Marketing (RevoU FSDM)' },
   { id: 'fsse', name: 'Full Stack Software Engineering (RevoU FSSE)' },
 ];
 
-// 9 LoC Programs (Surat LoC / Letter of Commitment)
+// 10 LoC Programs (Surat LoC / Letter of Commitment)
 export const LOC_PROGRAMS = [
   { id: 'fsdm', name: 'Full-Stack Digital Marketing' },
   { id: 'fsda', name: 'Full-Stack Data Analytics' },
@@ -26,6 +27,7 @@ export const LOC_PROGRAMS = [
   { id: 'itb_lead', name: 'AI & Data-Driven Decision Making for Leaders: ITB x RevoU' },
   { id: 'itb_ds', name: 'Applied Data Science with AI: ITB x RevoU' },
   { id: 'ui_fin', name: 'AI-Enabled for Strategic Finance: UI x RevoU' },
+  { id: 'its_ops', name: 'AI for Leaders: Smart Operations: ITS x RevoU' },
   { id: 'hr', name: 'Strategic HR with AI' },
 ];
 
@@ -340,6 +342,34 @@ export const TEMPLATES = {
     onlineSchedule: 'Selasa & Kamis, pukul 19.30–21.30 WIB',
     certLabel: 'Sertifikasi',
     certification: 'AI-Enabled Strategic Finance Certificate, diterbitkan oleh Universitas Indonesia dan RevoU',
+    signerName: 'Pita Rini Fajrian Ramadhani',
+    signerEmail: 'admission@revou.co',
+    signerTitle: 'Admission Lead',
+    hasSignatureImage: false,
+  },
+  its_ops: {
+    id: 'its_ops',
+    name: 'RevoU X ITS',
+    badge: 'Aktif',
+    pillClass: 'pill-its',
+    logo: '/revou-logo.png',
+    logoAlt: 'Logo RevoU',
+    seqNumber: '14',
+    programName: 'Program AI for Leaders Smart Operations (RevoU x ITS)',
+    subject: 'Informasi Program AI for Leaders: Smart Operations (RevoU X ITS)',
+    defaultCompany: 'PT ABC',
+    defaultRole: 'Management',
+    defaultLocation: 'di tempat',
+    defaultEmployee: '[Nama karyawan]',
+    startDate: '30 Maret 2027',
+    duration: '12 minggu',
+    normalPrice: 'Rp13.000.000',
+    promoPrice: 'Rp11.700.000',
+    additionalNote: 'per peserta (kuota terbatas diskon early bird)',
+    format: 'Hybrid (online dan 2 on-campus session di ITS Surabaya)',
+    onlineSchedule: 'Selasa & Kamis, pukul 19.30–21.30 WIB',
+    certLabel: 'Sertifikasi',
+    certification: 'Institut Teknologi Sepuluh Nopember',
     signerName: 'Pita Rini Fajrian Ramadhani',
     signerEmail: 'admission@revou.co',
     signerTitle: 'Admission Lead',
