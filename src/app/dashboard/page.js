@@ -595,42 +595,55 @@ export default function DashboardPage() {
 
         {/* Horizontal Stacked Bar Chart: Distribusi Program yang Diunduh */}
         <MagicBentoCard as="section" className={styles.stagger} style={{ '--stagger-i': 6 }}>
-          <div className={styles.toolbarRow}>
-            <div>
+          <div className={styles.stackedHeader}>
+            <div className={styles.stackedTitleGroup}>
+              <svg
+                className={styles.stackedTitleIcon}
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="6" />
+                <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+              </svg>
               <h2 className={styles.sectionTitle}>Distribusi Program yang Diunduh</h2>
-              <p className={styles.mutedText}>
-                {stackMode === 'category'
-                  ? 'Perbandingan unduhan Surat Penawaran vs Surat LoC per program (diurutkan dari tertinggi)'
-                  : 'Perbandingan status Closed Won vs Belum Won per program (diurutkan dari tertinggi)'}
-              </p>
             </div>
 
-            <div className={styles.segmentedSurface} role="tablist" aria-label="Mode Stacked Bar Program">
-              {[
-                { id: 'category', label: 'Penawaran vs LoC' },
-                { id: 'won', label: 'Won vs Belum Won' },
-              ].map((mode) => {
-                const isActive = stackMode === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setStackMode(mode.id)}
-                    className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
-                  >
-                    {isActive && (
-                      <m.span
-                        layoutId="programStackModePill"
-                        className={styles.tabPillBg}
-                        transition={SMOOTH_TAB_TRANSITION}
-                      />
-                    )}
-                    <span className={styles.tabBtnLabel}>{mode.label}</span>
-                  </button>
-                );
-              })}
+            <div className={styles.stackedHeaderRight}>
+              <div className={styles.segmentedSurface} role="tablist" aria-label="Mode Stacked Bar Program">
+                {[
+                  { id: 'category', label: 'Penawaran vs LoC' },
+                  { id: 'won', label: 'Won vs Belum Won' },
+                ].map((mode) => {
+                  const isActive = stackMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setStackMode(mode.id)}
+                      className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
+                    >
+                      {isActive && (
+                        <m.span
+                          layoutId="programStackModePill"
+                          className={styles.tabPillBg}
+                          transition={SMOOTH_TAB_TRANSITION}
+                        />
+                      )}
+                      <span className={styles.tabBtnLabel}>{mode.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className={styles.stackedCountPill}>{kpis.total} unduhan</span>
             </div>
           </div>
 
@@ -639,30 +652,27 @@ export default function DashboardPage() {
               {stackMode === 'category' ? (
                 <>
                   <span className={styles.stackedLegendItem}>
-                    <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
+                    <span className={styles.stackedLegendSwatch} style={{ background: 'var(--c-penawaran)' }} />
                     Surat Penawaran
                   </span>
                   <span className={styles.stackedLegendItem}>
-                    <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
+                    <span className={styles.stackedLegendSwatch} style={{ background: 'var(--c-loc)' }} />
                     Surat LoC
                   </span>
                 </>
               ) : (
                 <>
                   <span className={styles.stackedLegendItem}>
-                    <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
+                    <span className={styles.stackedLegendSwatch} style={{ background: 'var(--c-won)' }} />
                     Closed Won
                   </span>
                   <span className={styles.stackedLegendItem}>
-                    <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'rgba(148, 163, 184, 0.45)', display: 'inline-block' }} />
+                    <span className={styles.stackedLegendSwatch} style={{ background: 'rgba(148, 163, 184, 0.45)' }} />
                     Belum Won
                   </span>
                 </>
               )}
             </div>
-            <span className={styles.mutedText}>
-              {programBreakdown.length} program aktif · Total {kpis.total} unduhan
-            </span>
           </div>
 
           <div className={styles.stackedList}>
@@ -680,42 +690,39 @@ export default function DashboardPage() {
                 const seg2Pct = 100 - seg1Pct;
                 const seg1Label = stackMode === 'category' ? 'Surat Penawaran' : 'Closed Won';
                 const seg2Label = stackMode === 'category' ? 'Surat LoC' : 'Belum Won';
+                const hasBothSegs = seg1Val > 0 && seg2Val > 0;
 
                 return (
                   <div key={item.key} className={styles.stackedRow}>
-                    <div className={styles.stackedLabelWrap}>
-                      <span className={styles.stackedRank}>#{idx + 1}</span>
-                      <span className={styles.stackedProgramName} title={item.name}>
-                        {item.name}
-                      </span>
+                    <div className={idx === 0 ? styles.stackedRankTop : styles.stackedRankMuted}>
+                      {idx + 1}
                     </div>
 
-                    <div className={styles.stackedBarWell}>
-                      <div className={styles.stackedBarInner} style={{ width: `${barWidthPct}%` }}>
+                    <div className={styles.stackedMainCol}>
+                      <div className={styles.stackedProgramName} title={item.name}>
+                        {item.name}
+                      </div>
+                      <div className={styles.stackedBarTrack} style={{ width: `${barWidthPct}%` }}>
                         {seg1Val > 0 && (
                           <div
-                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegPenawaran : styles.stackedSegWon}`}
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegPenawaran : styles.stackedSegWon} ${hasBothSegs ? styles.stackedSegStart : styles.stackedSegSingle}`}
                             style={{ width: `${seg1Pct}%` }}
                             title={`${item.name} — ${seg1Label}: ${seg1Val} (${seg1Pct}%)`}
-                          >
-                            {seg1Pct >= 20 ? seg1Val : ''}
-                          </div>
+                          />
                         )}
                         {seg2Val > 0 && (
                           <div
-                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegLoc : styles.stackedSegPending}`}
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegLoc : styles.stackedSegPending} ${hasBothSegs ? styles.stackedSegEnd : styles.stackedSegSingle}`}
                             style={{ width: `${seg2Pct}%` }}
                             title={`${item.name} — ${seg2Label}: ${seg2Val} (${seg2Pct}%)`}
-                          >
-                            {seg2Pct >= 20 ? seg2Val : ''}
-                          </div>
+                          />
                         )}
                       </div>
                     </div>
 
                     <div className={styles.stackedTotalCell}>
                       <span className={styles.stackedTotalNum}>{item.total}</span>
-                      <span className={styles.stackedTotalPct}>({shareOfTotal}%)</span>
+                      <span className={styles.stackedTotalPct}>{shareOfTotal}%</span>
                     </div>
                   </div>
                 );
