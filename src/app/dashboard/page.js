@@ -682,7 +682,7 @@ export default function DashboardPage() {
               </div>
             ) : (
               programBreakdown.map((item, idx) => {
-                const barWidthPct = Math.max(8, Math.round((item.total / maxProgTotal) * 100));
+                const barWidthPct = ((item.total / maxProgTotal) * 100).toFixed(2);
                 const shareOfTotal = kpis.total ? Math.round((item.total / kpis.total) * 100) : 0;
                 const seg1Val = stackMode === 'category' ? item.penawaran : item.won;
                 const seg2Val = stackMode === 'category' ? item.loc : item.pending;
@@ -690,7 +690,6 @@ export default function DashboardPage() {
                 const seg2Pct = 100 - seg1Pct;
                 const seg1Label = stackMode === 'category' ? 'Surat Penawaran' : 'Closed Won';
                 const seg2Label = stackMode === 'category' ? 'Surat LoC' : 'Belum Won';
-                const hasBothSegs = seg1Val > 0 && seg2Val > 0;
 
                 return (
                   <div key={item.key} className={styles.stackedRow}>
@@ -705,15 +704,15 @@ export default function DashboardPage() {
                       <div className={styles.stackedBarTrack} style={{ width: `${barWidthPct}%` }}>
                         {seg1Val > 0 && (
                           <div
-                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegPenawaran : styles.stackedSegWon} ${hasBothSegs ? styles.stackedSegStart : styles.stackedSegSingle}`}
-                            style={{ width: `${seg1Pct}%` }}
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegPenawaran : styles.stackedSegWon}`}
+                            style={{ flex: `${seg1Val} 1 0%` }}
                             title={`${item.name} — ${seg1Label}: ${seg1Val} (${seg1Pct}%)`}
                           />
                         )}
                         {seg2Val > 0 && (
                           <div
-                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegLoc : styles.stackedSegPending} ${hasBothSegs ? styles.stackedSegEnd : styles.stackedSegSingle}`}
-                            style={{ width: `${seg2Pct}%` }}
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegLoc : styles.stackedSegPending}`}
+                            style={{ flex: `${seg2Val} 1 0%` }}
                             title={`${item.name} — ${seg2Label}: ${seg2Val} (${seg2Pct}%)`}
                           />
                         )}
