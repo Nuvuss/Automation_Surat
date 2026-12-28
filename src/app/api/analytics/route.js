@@ -6,6 +6,33 @@ const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HISTORY_PAGE_SIZE = 10;
 
+const VALID_RANGES = new Set(['today', 'yesterday', 'last_week', 'this_month', 'all']);
+
+const CANONICAL_PROGRAMS = {
+  itb: { key: 'itb_lead', name: 'RevoU X ITB — Data-Driven & AI Decision Making' },
+  itb_lead: { key: 'itb_lead', name: 'RevoU X ITB — Data-Driven & AI Decision Making' },
+  itb_ds: { key: 'itb_ds', name: 'RevoU X ITB — Applied Data Science with AI' },
+  binus: { key: 'binus_ai', name: 'RevoU X BINUS — Applied AI, Analytics & Automation' },
+  binus_ai: { key: 'binus_ai', name: 'RevoU X BINUS — Applied AI, Analytics & Automation' },
+  binus_cyber: { key: 'binus_cyber', name: 'RevoU X BINUS — Applied Cybersecurity with AI' },
+  ui_fin: { key: 'ui_fin', name: 'RevoU X UI — AI-Enabled Strategic Finance' },
+  its_ops: { key: 'its_ops', name: 'RevoU X ITS — AI for Leaders: Smart Operations' },
+  hr: { key: 'hr', name: 'Strategic HR with AI' },
+  fsda: { key: 'fsda', name: 'Full Stack Data Analytics (FSDA)' },
+  fsdm: { key: 'fsdm', name: 'Full Stack Digital Marketing (FSDM)' },
+  fsse: { key: 'fsse', name: 'Full Stack Software Engineering (FSSE)' },
+};
+
+function getCanonicalProgram(letterCategory, letterType) {
+  if (CANONICAL_PROGRAMS[letterType]) {
+    return CANONICAL_PROGRAMS[letterType];
+  }
+  return {
+    key: letterType || 'other',
+    name: getProgramDisplayName(letterCategory, letterType),
+  };
+}
+
 function toWibDate(isoOrDate) {
   const ms = typeof isoOrDate === 'number' ? isoOrDate : new Date(isoOrDate).getTime();
   return new Date(ms + WIB_OFFSET_MS);
@@ -15,18 +42,14 @@ function getWibStartOfDayMs(wibDate) {
   return Date.UTC(wibDate.getUTCFullYear(), wibDate.getUTCMonth(), wibDate.getUTCDate()) - WIB_OFFSET_MS;
 }
 
-function getRangeStartMs(range, nowMs) {
-  const wibNow = toWibDate(nowMs);
-  const startTodayMs = getWibStartOfDayMs(wibNow);
-  if (range === 'daily') return startTodayMs;
-  if (range === 'weekly') return startTodayMs - 6 * DAY_MS;
-  if (range === 'monthly') return startTodayMs - 29 * DAY_MS;
-  return null;
-}
-
 function formatWibShortDate(wibDate) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   return `${wibDate.getUTCDate()} ${months[wibDate.getUTCMonth()]}`;
+}
+
+function formatWibFullDate(wibDate) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `${wibDate.getUTCDate()} ${months[wibDate.getUTCMonth()]} ${wibDate.getUTCFullYear()}`;
 }
 
 function formatWibWeekdayDate(wibDate) {
@@ -39,104 +62,57 @@ function formatWibMonthYear(wibDate) {
   return `${months[wibDate.getUTCMonth()]} ${String(wibDate.getUTCFullYear()).slice(-2)}`;
 }
 
-function buildBuckets(rows, range, nowMs) {
+function getRangeBounds(range, nowMs) {
   const wibNow = toWibDate(nowMs);
   const startTodayMs = getWibStartOfDayMs(wibNow);
 
-  if (range === 'daily') {
-    const currentHour = wibNow.getUTCHours();
-    const maxBucketStart = Math.max(2, Math.floor(currentHour / 2) * 2);
-    const bucketCount = Math.floor(maxBucketStart / 2) + 1;
-    const buckets = new Array(bucketCount);
-    for (let i = 0; i < bucketCount; i++) {
-      const h = i * 2;
-      const label = `${String(h).padStart(2, '0')}:00`;
-      const fullLabel = `${label}–${String(Math.min(23, h + 1)).padStart(2, '0')}:59 WIB`;
-      buckets[i] = { label, fullLabel, showTick: true, penawaran: 0, loc: 0, won: 0 };
-    }
-    for (const r of rows) {
-      const hr = toWibDate(r._ts).getUTCHours();
-      const idx = Math.floor(hr / 2);
-      if (idx >= 0 && idx < bucketCount) {
-        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
-        else if (r.letter_category === 'loc') buckets[idx].loc++;
-        if (r.is_closed_won) buckets[idx].won++;
-      }
-    }
-    return buckets;
+  if (range === 'today') {
+    return {
+      startMs: startTodayMs,
+      endExclusiveMs: null,
+      rangeLabel: `Hari ini · ${formatWibFullDate(wibNow)} (WIB)`,
+    };
   }
 
-  if (range === 'weekly') {
-    const startMs = startTodayMs - 6 * DAY_MS;
-    const buckets = new Array(7);
-    for (let i = 0; i < 7; i++) {
-      const bucketStart = startMs + i * DAY_MS;
-      const dt = toWibDate(bucketStart);
-      const label = formatWibWeekdayDate(dt);
-      const fullLabel = `${label} ${formatWibShortDate(dt).split(' ')[1]}`;
-      buckets[i] = { label, fullLabel, showTick: true, penawaran: 0, loc: 0, won: 0 };
-    }
-    for (const r of rows) {
-      const idx = Math.floor((r._ts - startMs) / DAY_MS);
-      if (idx >= 0 && idx < 7) {
-        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
-        else if (r.letter_category === 'loc') buckets[idx].loc++;
-        if (r.is_closed_won) buckets[idx].won++;
-      }
-    }
-    return buckets;
+  if (range === 'yesterday') {
+    const startYesterdayMs = startTodayMs - DAY_MS;
+    return {
+      startMs: startYesterdayMs,
+      endExclusiveMs: startTodayMs,
+      rangeLabel: `Kemarin · ${formatWibFullDate(toWibDate(startYesterdayMs))} (WIB)`,
+    };
   }
 
-  if (range === 'monthly') {
-    const startMs = startTodayMs - 29 * DAY_MS;
-    const buckets = new Array(30);
-    for (let i = 0; i < 30; i++) {
-      const d = 29 - i;
-      const bucketStart = startMs + i * DAY_MS;
-      const dt = toWibDate(bucketStart);
-      const label = formatWibShortDate(dt);
-      buckets[i] = { label, fullLabel: label, showTick: d % 5 === 0 || d === 0, penawaran: 0, loc: 0, won: 0 };
-    }
-    for (const r of rows) {
-      const idx = Math.floor((r._ts - startMs) / DAY_MS);
-      if (idx >= 0 && idx < 30) {
-        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
-        else if (r.letter_category === 'loc') buckets[idx].loc++;
-        if (r.is_closed_won) buckets[idx].won++;
-      }
-    }
-    return buckets;
+  if (range === 'last_week') {
+    const dayOfWeek = wibNow.getUTCDay(); // 0 = Sun, 1 = Mon, ...
+    const daysSinceMonday = (dayOfWeek + 6) % 7;
+    const startThisWeekMs = startTodayMs - daysSinceMonday * DAY_MS;
+    const startLastWeekMs = startThisWeekMs - 7 * DAY_MS;
+    const lastWeekSundayMs = startThisWeekMs - DAY_MS;
+    return {
+      startMs: startLastWeekMs,
+      endExclusiveMs: startThisWeekMs,
+      rangeLabel: `Minggu Lalu · ${formatWibShortDate(toWibDate(startLastWeekMs))} – ${formatWibFullDate(toWibDate(lastWeekSundayMs))} (WIB)`,
+    };
   }
 
-  // All-time grouped chronologically by month; if < 2 months, build full daily span from earliest record to today
-  const monthMap = new Map();
-  let earliestTs = nowMs;
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const r = rows[i];
-    if (r._ts < earliestTs) earliestTs = r._ts;
-    const dt = toWibDate(r._ts);
-    const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()).padStart(2, '0')}`;
-    if (!monthMap.has(key)) {
-      const label = formatWibMonthYear(dt);
-      monthMap.set(key, { label, fullLabel: label, showTick: true, penawaran: 0, loc: 0, won: 0 });
-    }
-    const entry = monthMap.get(key);
-    if (r.letter_category === 'penawaran') entry.penawaran++;
-    else if (r.letter_category === 'loc') entry.loc++;
-    if (r.is_closed_won) entry.won++;
+  if (range === 'this_month') {
+    const startMonthMs = Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), 1) - WIB_OFFSET_MS;
+    return {
+      startMs: startMonthMs,
+      endExclusiveMs: null,
+      rangeLabel: `Bulan Ini · ${formatWibShortDate(toWibDate(startMonthMs))} – ${formatWibFullDate(wibNow)} (WIB)`,
+    };
   }
 
-  if (monthMap.size >= 2) {
-    return Array.from(monthMap.values());
-  }
+  return {
+    startMs: null,
+    endExclusiveMs: null,
+    rangeLabel: 'Seluruh riwayat sejak awal (WIB)',
+  };
+}
 
-  if (rows.length === 0) {
-    return buildBuckets(rows, 'weekly', nowMs);
-  }
-
-  const earliestDayMs = getWibStartOfDayMs(toWibDate(earliestTs));
-  const startMs = Math.min(earliestDayMs, startTodayMs - 6 * DAY_MS);
-  const dayCount = Math.max(7, Math.floor((startTodayMs - startMs) / DAY_MS) + 1);
+function buildDailySpanBuckets(rows, startMs, dayCount) {
   const tickStep = dayCount <= 10 ? 1 : dayCount <= 18 ? 2 : 5;
   const buckets = new Array(dayCount);
 
@@ -170,11 +146,78 @@ function buildBuckets(rows, range, nowMs) {
   return buckets;
 }
 
+function buildBuckets(rows, range, bounds, nowMs) {
+  const wibNow = toWibDate(nowMs);
+  const startTodayMs = getWibStartOfDayMs(wibNow);
+
+  if (range === 'today' || range === 'yesterday') {
+    const maxBucketStart =
+      range === 'yesterday' ? 22 : Math.max(2, Math.floor(wibNow.getUTCHours() / 2) * 2);
+    const bucketCount = Math.floor(maxBucketStart / 2) + 1;
+    const buckets = new Array(bucketCount);
+    for (let i = 0; i < bucketCount; i++) {
+      const h = i * 2;
+      const label = `${String(h).padStart(2, '0')}:00`;
+      const fullLabel = `${label}–${String(Math.min(23, h + 1)).padStart(2, '0')}:59 WIB`;
+      buckets[i] = { label, fullLabel, showTick: true, penawaran: 0, loc: 0, won: 0 };
+    }
+    for (const r of rows) {
+      const hr = toWibDate(r._ts).getUTCHours();
+      const idx = Math.floor(hr / 2);
+      if (idx >= 0 && idx < bucketCount) {
+        if (r.letter_category === 'penawaran') buckets[idx].penawaran++;
+        else if (r.letter_category === 'loc') buckets[idx].loc++;
+        if (r.is_closed_won) buckets[idx].won++;
+      }
+    }
+    return buckets;
+  }
+
+  if (range === 'last_week') {
+    return buildDailySpanBuckets(rows, bounds.startMs, 7);
+  }
+
+  if (range === 'this_month') {
+    const dayCount = Math.max(1, Math.floor((startTodayMs - bounds.startMs) / DAY_MS) + 1);
+    return buildDailySpanBuckets(rows, bounds.startMs, dayCount);
+  }
+
+  // All-time grouped chronologically by month; if < 2 months, build full daily span from earliest record to today
+  const monthMap = new Map();
+  let earliestTs = nowMs;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r._ts < earliestTs) earliestTs = r._ts;
+    const dt = toWibDate(r._ts);
+    const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()).padStart(2, '0')}`;
+    if (!monthMap.has(key)) {
+      const label = formatWibMonthYear(dt);
+      monthMap.set(key, { label, fullLabel: label, showTick: true, penawaran: 0, loc: 0, won: 0 });
+    }
+    const entry = monthMap.get(key);
+    if (r.letter_category === 'penawaran') entry.penawaran++;
+    else if (r.letter_category === 'loc') entry.loc++;
+    if (r.is_closed_won) entry.won++;
+  }
+
+  if (monthMap.size >= 2) {
+    return Array.from(monthMap.values());
+  }
+
+  if (rows.length === 0) {
+    return buildDailySpanBuckets(rows, startTodayMs - 6 * DAY_MS, 7);
+  }
+
+  const earliestDayMs = getWibStartOfDayMs(toWibDate(earliestTs));
+  const startMs = Math.min(earliestDayMs, startTodayMs - 6 * DAY_MS);
+  const dayCount = Math.max(7, Math.floor((startTodayMs - startMs) / DAY_MS) + 1);
+  return buildDailySpanBuckets(rows, startMs, dayCount);
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
-  const range = ['daily', 'weekly', 'monthly', 'all'].includes(searchParams.get('range'))
-    ? searchParams.get('range')
-    : 'weekly';
+  const rawRange = searchParams.get('range');
+  const range = VALID_RANGES.has(rawRange) ? rawRange : 'this_month';
   const program = searchParams.get('program') || 'all';
   const historyPage = Math.max(1, Number(searchParams.get('historyPage')) || 1);
   const historyCategory = ['all', 'penawaran', 'loc'].includes(searchParams.get('historyCategory'))
@@ -183,42 +226,43 @@ export async function GET(request) {
   const historyWon = ['all', 'won', 'pending'].includes(searchParams.get('historyWon'))
     ? searchParams.get('historyWon')
     : 'all';
-  const historyPeriod = ['all', 'daily', 'weekly', 'monthly'].includes(searchParams.get('historyPeriod'))
-    ? searchParams.get('historyPeriod')
-    : 'all';
   const historySearch = (searchParams.get('historySearch') || '').trim().toLowerCase();
   const skipHistory = searchParams.get('skipHistory') === '1';
+
+  const nowMs = Date.now();
+  const bounds = getRangeBounds(range, nowMs);
 
   const { client, configured } = getSupabaseAdmin();
   if (!configured || !client) {
     return NextResponse.json(
       {
         configured: false,
+        rangeLabel: bounds.rangeLabel,
         kpis: { total: 0, penawaran: 0, loc: 0, won: 0, avgLabel: '0 / hari', peakLabel: 'Puncak: belum ada data' },
         buckets: [],
-        topLetters: [],
+        programBreakdown: [],
+        distribution: { byProgram: [], byCompany: [] },
         history: { rows: [], total: 0, page: 1, totalPages: 1 },
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   }
 
-  const nowMs = Date.now();
-  const rangeStartMs = getRangeStartMs(range, nowMs);
-
   let aggQuery = client
     .from('download_events')
-    .select('id, letter_category, letter_type, is_closed_won, created_at')
+    .select('id, letter_category, letter_type, company_name, is_closed_won, created_at')
     .order('created_at', { ascending: false })
     .limit(10000);
 
-  if (rangeStartMs !== null) {
-    aggQuery = aggQuery.gte('created_at', new Date(rangeStartMs).toISOString());
+  if (bounds.startMs !== null) {
+    aggQuery = aggQuery.gte('created_at', new Date(bounds.startMs).toISOString());
+  }
+  if (bounds.endExclusiveMs !== null) {
+    aggQuery = aggQuery.lt('created_at', new Date(bounds.endExclusiveMs).toISOString());
   }
 
   let historyPromise = Promise.resolve({ skipped: true });
   if (!skipHistory) {
-    const historyStartMs = getRangeStartMs(historyPeriod, nowMs);
     let histQuery = client
       .from('download_events')
       .select('id, letter_category, letter_type, company_name, is_closed_won, closed_won_at, created_at', {
@@ -226,8 +270,11 @@ export async function GET(request) {
       })
       .order('created_at', { ascending: false });
 
-    if (historyStartMs !== null) {
-      histQuery = histQuery.gte('created_at', new Date(historyStartMs).toISOString());
+    if (bounds.startMs !== null) {
+      histQuery = histQuery.gte('created_at', new Date(bounds.startMs).toISOString());
+    }
+    if (bounds.endExclusiveMs !== null) {
+      histQuery = histQuery.lt('created_at', new Date(bounds.endExclusiveMs).toISOString());
     }
     if (historyCategory !== 'all') {
       histQuery = histQuery.eq('letter_category', historyCategory);
@@ -239,7 +286,6 @@ export async function GET(request) {
     }
 
     if (historySearch) {
-      // Sanitize PostgREST filter delimiters while preserving normal search text
       const safeTerm = historySearch.replace(/[,()%*]/g, ' ').trim();
       const matchingTypeIds = Array.from(
         new Set(
@@ -278,35 +324,104 @@ export async function GET(request) {
   }
 
   const rawAggRows = aggResult.data || [];
-  // Pre-parse timestamps once (O(N)) and compute KPIs + oldest timestamp in a single pass
   let penawaran = 0;
   let loc = 0;
   let won = 0;
   let oldestTs = nowMs;
+
+  const canonicalMap = new Map();
+  const programDistMap = new Map();
+  const companyDistMap = new Map();
+
   const aggRows = rawAggRows.map((r) => {
     const ts = new Date(r.created_at).getTime();
     if (ts < oldestTs) oldestTs = ts;
-    if (r.letter_category === 'penawaran') penawaran++;
-    else if (r.letter_category === 'loc') loc++;
-    if (r.is_closed_won) won++;
+
+    const isPenawaran = r.letter_category === 'penawaran';
+    const isLoc = r.letter_category === 'loc';
+    const isWon = Boolean(r.is_closed_won);
+
+    if (isPenawaran) penawaran++;
+    else if (isLoc) loc++;
+    if (isWon) won++;
+
+    // 1. Canonical program breakdown (for Horizontal Stacked Bar Chart)
+    const canonical = getCanonicalProgram(r.letter_category, r.letter_type);
+    if (!canonicalMap.has(canonical.key)) {
+      canonicalMap.set(canonical.key, {
+        key: canonical.key,
+        name: canonical.name,
+        penawaran: 0,
+        loc: 0,
+        won: 0,
+        pending: 0,
+        total: 0,
+      });
+    }
+    const cEntry = canonicalMap.get(canonical.key);
+    if (isPenawaran) cEntry.penawaran++;
+    else if (isLoc) cEntry.loc++;
+    if (isWon) cEntry.won++;
+    else cEntry.pending++;
+    cEntry.total++;
+
+    // 2. Distribution by (category, letter_type)
+    const pKey = `${r.letter_category}::${r.letter_type}`;
+    if (!programDistMap.has(pKey)) {
+      programDistMap.set(pKey, {
+        category: r.letter_category,
+        type: r.letter_type,
+        name: getProgramDisplayName(r.letter_category, r.letter_type),
+        count: 0,
+        won: 0,
+      });
+    }
+    const pEntry = programDistMap.get(pKey);
+    pEntry.count++;
+    if (isWon) pEntry.won++;
+
+    // 3. Distribution by company/institution (normalized trim + case-insensitive key)
+    const rawCompany = (r.company_name || '-').trim() || '-';
+    const companyKey = rawCompany.toLowerCase();
+    if (!companyDistMap.has(companyKey)) {
+      companyDistMap.set(companyKey, {
+        companyName: rawCompany,
+        penawaran: 0,
+        loc: 0,
+        total: 0,
+        won: 0,
+        lastCreatedAt: r.created_at,
+      });
+    }
+    const coEntry = companyDistMap.get(companyKey);
+    if (isPenawaran) coEntry.penawaran++;
+    else if (isLoc) coEntry.loc++;
+    coEntry.total++;
+    if (isWon) coEntry.won++;
+
     return { ...r, _ts: ts };
   });
+
   const total = aggRows.length;
+  const wibNow = toWibDate(nowMs);
 
   let avgLabel = '0 / hari';
-  if (range === 'daily') {
-    const elapsedHours = Math.max(1, toWibDate(nowMs).getUTCHours() + 1);
+  if (range === 'today') {
+    const elapsedHours = Math.max(1, wibNow.getUTCHours() + 1);
     avgLabel = `${(total / elapsedHours).toFixed(1)} / jam`;
-  } else if (range === 'weekly') {
+  } else if (range === 'yesterday') {
+    avgLabel = `${(total / 24).toFixed(1)} / jam`;
+  } else if (range === 'last_week') {
     avgLabel = `${(total / 7).toFixed(1)} / hari`;
-  } else if (range === 'monthly') {
-    avgLabel = `${(total / 30).toFixed(1)} / hari`;
+  } else if (range === 'this_month') {
+    const elapsedDays = Math.max(1, wibNow.getUTCDate());
+    avgLabel = `${(total / elapsedDays).toFixed(1)} / hari`;
   } else {
     const spanDays = Math.max(1, Math.ceil((nowMs - oldestTs) / DAY_MS));
     avgLabel = `${(total / spanDays).toFixed(1)} / hari`;
   }
 
-  const overallBuckets = buildBuckets(aggRows, range, nowMs);
+  const overallBuckets = buildBuckets(aggRows, range, bounds, nowMs);
   const peakBucket = overallBuckets.reduce((best, cur) => {
     const curSum = cur.penawaran + cur.loc;
     const bestSum = best ? best.penawaran + best.loc : -1;
@@ -321,25 +436,23 @@ export async function GET(request) {
   if (program !== 'all' && program.includes('::')) {
     const [pCat, pType] = program.split('::');
     const chartRows = aggRows.filter((r) => r.letter_category === pCat && r.letter_type === pType);
-    buckets = buildBuckets(chartRows, range, nowMs);
+    buckets = buildBuckets(chartRows, range, bounds, nowMs);
   }
 
-  const rankMap = new Map();
-  for (const r of aggRows) {
-    const key = `${r.letter_category}::${r.letter_type}`;
-    if (!rankMap.has(key)) {
-      rankMap.set(key, {
-        category: r.letter_category,
-        type: r.letter_type,
-        name: getProgramDisplayName(r.letter_category, r.letter_type),
-        count: 0,
-      });
-    }
-    rankMap.get(key).count += 1;
-  }
-  const topLetters = Array.from(rankMap.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
+  const programBreakdown = Array.from(canonicalMap.values()).sort(
+    (a, b) => b.total - a.total || b.won - a.won || a.name.localeCompare(b.name)
+  );
+
+  const byProgram = Array.from(programDistMap.values())
+    .map((item) => ({
+      ...item,
+      convRate: item.count ? Math.round((item.won / item.count) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count || b.won - a.won);
+
+  const byCompany = Array.from(companyDistMap.values()).sort(
+    (a, b) => b.total - a.total || b.won - a.won || a.companyName.localeCompare(b.companyName)
+  );
 
   let historyPayload = null;
   if (!skipHistory) {
@@ -370,9 +483,11 @@ export async function GET(request) {
   return NextResponse.json(
     {
       configured: true,
+      rangeLabel: bounds.rangeLabel,
       kpis: { total, penawaran, loc, won, avgLabel, peakLabel },
       buckets,
-      topLetters,
+      programBreakdown,
+      distribution: { byProgram, byCompany },
       ...(historyPayload ? { history: historyPayload } : {}),
     },
     { headers: { 'Cache-Control': 'no-store' } }

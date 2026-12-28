@@ -799,6 +799,226 @@
   opacity: 0.65;
 }
 
+/* Horizontal Stacked Bar Chart (Program Breakdown) */
+.stackedLegendRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--card-border);
+  font-size: 0.76rem;
+}
+
+.stackedLegendItems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  color: var(--revou-dark);
+  font-weight: 500;
+}
+
+.stackedLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stackedList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.stackedRow {
+  display: grid;
+  grid-template-columns: minmax(210px, 280px) minmax(0, 1fr) 86px;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.stackedLabelWrap {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.stackedRank {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--revou-muted);
+  width: 22px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stackedProgramName {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--revou-dark);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stackedBarWell {
+  width: 100%;
+  height: 24px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--mb-well, var(--accordion-summary-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
+  display: flex;
+  align-items: center;
+}
+
+.stackedBarInner {
+  height: 100%;
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stackedSeg {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  user-select: none;
+}
+
+.stackedSeg:hover {
+  opacity: 0.88;
+}
+
+.stackedSegPenawaran {
+  background: var(--c-penawaran);
+  color: #ffffff;
+}
+
+.stackedSegLoc {
+  background: var(--c-loc);
+  color: #ffffff;
+}
+
+.stackedSegWon {
+  background: var(--c-won);
+  color: #ffffff;
+}
+
+.stackedSegPending {
+  background: rgba(148, 163, 184, 0.35);
+  color: var(--revou-dark);
+}
+
+.stackedTotalCell {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stackedTotalNum {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--revou-dark);
+}
+
+.stackedTotalPct {
+  font-size: 0.72rem;
+  color: var(--revou-muted);
+}
+
+/* Rincian Distribusi Table Helpers */
+.distShareCell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.distShareTrack {
+  flex: 1;
+  min-width: 72px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--accordion-summary-bg);
+  overflow: hidden;
+}
+
+.distShareVal {
+  width: 34px;
+  text-align: right;
+  font-size: 0.74rem;
+  color: var(--revou-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.distTypePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  margin-right: 0.45rem;
+  white-space: nowrap;
+}
+
+.distTypePenawaran {
+  background: rgba(8, 145, 178, 0.14);
+  color: var(--c-penawaran);
+  border: 1px solid rgba(8, 145, 178, 0.32);
+}
+
+.distTypeLoc {
+  background: rgba(225, 29, 72, 0.14);
+  color: var(--c-loc);
+  border: 1px solid rgba(225, 29, 72, 0.32);
+}
+
+.detailTargetWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.rangeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--revou-muted);
+  background: var(--mb-well, var(--accordion-summary-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
+  font-variant-numeric: tabular-nums;
+}
+
+.emptyWell {
+  padding: 1.75rem 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--revou-muted);
+  border-radius: 12px;
+  background: var(--mb-well, var(--accordion-summary-bg));
+  box-shadow: inset 0 0 0 1px var(--mb-well-edge, var(--card-border));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kpiCard:hover { transform: none !important; }
   .stagger,
@@ -820,6 +1040,13 @@
   }
   .kpiGrid {
     grid-template-columns: 1fr;
+  }
+  .stackedRow {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+  .stackedTotalCell {
+    justify-content: flex-start;
   }
   .historyFilters {
     display: grid;

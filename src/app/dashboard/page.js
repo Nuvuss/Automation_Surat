@@ -69,10 +69,11 @@ function AnimatedNumber({ value }) {
 }
 
 const RANGE_TABS = [
-  { id: 'daily', label: 'Daily', desc: 'Aktivitas hari ini (00:00 – jam berjalan WIB)' },
-  { id: 'weekly', label: 'Weekly', desc: 'Aktivitas 7 hari terakhir (WIB)' },
-  { id: 'monthly', label: 'Monthly', desc: 'Aktivitas 30 hari terakhir (WIB)' },
-  { id: 'all', label: 'All', desc: 'Seluruh riwayat sejak awal' },
+  { id: 'today', label: 'Hari ini', fallbackDesc: 'Aktivitas hari ini (WIB)' },
+  { id: 'yesterday', label: 'Kemarin', fallbackDesc: 'Aktivitas kemarin (WIB)' },
+  { id: 'last_week', label: 'Minggu Lalu', fallbackDesc: 'Minggu kalender lalu Sen–Min (WIB)' },
+  { id: 'this_month', label: 'Bulan Ini', fallbackDesc: 'Bulan berjalan (WIB)' },
+  { id: 'all', label: 'Semua', fallbackDesc: 'Seluruh riwayat sejak awal (WIB)' },
 ];
 
 function formatWibTimestamp(isoString) {
@@ -94,22 +95,27 @@ function formatWibTimestamp(isoString) {
 
 export default function DashboardPage() {
   const [theme, setTheme] = useState('light');
-  const [range, setRange] = useState('weekly');
+  const [range, setRange] = useState('this_month');
   const [program, setProgram] = useState('all');
 
-  // History table filters & pagination
+  // Interactive panel view states
+  const [stackMode, setStackMode] = useState('category'); // 'category' | 'won'
+  const [distTab, setDistTab] = useState('program'); // 'program' | 'company'
+
+  // Detail table filters & pagination (synced with global range)
   const [historyPage, setHistoryPage] = useState(1);
   const [historyCategory, setHistoryCategory] = useState('all');
   const [historyWon, setHistoryWon] = useState('all');
-  const [historyPeriod, setHistoryPeriod] = useState('all');
   const [historySearch, setHistorySearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [data, setData] = useState({
     configured: true,
+    rangeLabel: '',
     kpis: { total: 0, penawaran: 0, loc: 0, won: 0, avgLabel: '0 / hari', peakLabel: 'Puncak: belum ada data' },
     buckets: [],
-    topLetters: [],
+    programBreakdown: [],
+    distribution: { byProgram: [], byCompany: [] },
     history: { rows: [], total: 0, page: 1, totalPages: 1 },
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -170,7 +176,13 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [historySearch, debouncedSearch]);
 
-  // On-hover / on-focus prefetch for a specific range tab (avoids 4x eager fan-out on initial load)
+  const handleRangeChange = (nextRange) => {
+    if (nextRange === range) return;
+    setRange(nextRange);
+    setHistoryPage(1);
+  };
+
+  // On-hover / on-focus prefetch for quick filter tabs
   const prefetchRange = useCallback((targetRange) => {
     if (!data.configured || targetRange === range) return;
     const key = `${targetRange}::${program}`;
@@ -191,9 +203,11 @@ export default function DashboardPage() {
           rangeCacheRef.current.set(key, {
             ts: Date.now(),
             configured: json.configured,
+            rangeLabel: json.rangeLabel,
             kpis: json.kpis,
             buckets: json.buckets,
-            topLetters: json.topLetters,
+            programBreakdown: json.programBreakdown || [],
+            distribution: json.distribution || { byProgram: [], byCompany: [] },
           });
         }
       })
@@ -205,7 +219,7 @@ export default function DashboardPage() {
       });
   }, [data.configured, range, program]);
 
-  // Fetch KPIs, Chart & Top Letters (with 30s TTL cache + skipHistory after initial load)
+  // Fetch KPIs, Chart, Stacked Program Breakdown, Distribution & Synced Detail Table
   const fetchSummary = useCallback(async (signal, { force = false, includeHistory = false } = {}) => {
     const cacheKey = `${range}::${program}`;
     const cached = rangeCacheRef.current.get(cacheKey);
@@ -215,11 +229,12 @@ export default function DashboardPage() {
       setData((prev) => ({
         ...prev,
         configured: cached.configured,
+        rangeLabel: cached.rangeLabel,
         kpis: cached.kpis,
         buckets: cached.buckets,
-        topLetters: cached.topLetters,
+        programBreakdown: cached.programBreakdown,
+        distribution: cached.distribution,
       }));
-      // Instant return when cache is fresh and history does not need reloading
       if (isCacheFresh && !includeHistory && hasLoadedHistoryRef.current) {
         setIsLoading(false);
         setIsChartTransitioning(false);
@@ -236,7 +251,6 @@ export default function DashboardPage() {
         historyPage: String(historyPage),
         historyCategory,
         historyWon,
-        historyPeriod,
         historySearch: debouncedSearch,
       });
       if (!includeHistory && hasLoadedHistoryRef.current) {
@@ -250,12 +264,17 @@ export default function DashboardPage() {
       if (!res.ok) {
         throw new Error(json?.error || 'Gagal memuat data dashboard.');
       }
+      const nextProgramBreakdown = json.programBreakdown || [];
+      const nextDistribution = json.distribution || { byProgram: [], byCompany: [] };
+
       rangeCacheRef.current.set(cacheKey, {
         ts: Date.now(),
         configured: json.configured,
+        rangeLabel: json.rangeLabel,
         kpis: json.kpis,
         buckets: json.buckets,
-        topLetters: json.topLetters,
+        programBreakdown: nextProgramBreakdown,
+        distribution: nextDistribution,
       });
       if (json.history) {
         hasLoadedHistoryRef.current = true;
@@ -263,9 +282,11 @@ export default function DashboardPage() {
       setData((prev) => ({
         ...prev,
         configured: json.configured,
+        rangeLabel: json.rangeLabel || '',
         kpis: json.kpis,
         buckets: json.buckets,
-        topLetters: json.topLetters,
+        programBreakdown: nextProgramBreakdown,
+        distribution: nextDistribution,
         ...(json.history ? { history: json.history } : {}),
       }));
     } catch (err) {
@@ -276,25 +297,25 @@ export default function DashboardPage() {
       setIsLoading(false);
       setIsChartTransitioning(false);
     }
-  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch]);
+  }, [range, program, historyPage, historyCategory, historyWon, debouncedSearch]);
 
-  // Single unified effect: skips history query when only range/program changes
+  // Unified effect: history now depends on global `range` so every panel stays in sync
   useEffect(() => {
     const controller = new AbortController();
-    const historyKey = `${historyPage}|${historyCategory}|${historyWon}|${historyPeriod}|${debouncedSearch}`;
+    const historyKey = `${range}|${historyPage}|${historyCategory}|${historyWon}|${debouncedSearch}`;
     const historyChanged = !hasLoadedHistoryRef.current || prevHistoryKeyRef.current !== historyKey;
     prevHistoryKeyRef.current = historyKey;
 
     Promise.resolve().then(() => {
       if (!controller.signal.aborted) {
         fetchSummary(controller.signal, {
-          force: historyChanged,
+          force: false,
           includeHistory: historyChanged,
         });
       }
     });
     return () => controller.abort();
-  }, [range, program, historyPage, historyCategory, historyWon, historyPeriod, debouncedSearch, fetchSummary]);
+  }, [range, program, historyPage, historyCategory, historyWon, debouncedSearch, fetchSummary]);
 
   const handleRefresh = () => {
     rangeCacheRef.current.clear();
@@ -313,7 +334,7 @@ export default function DashboardPage() {
       setTimeout(() => setFlashRowId((cur) => (cur === row.id ? null : cur)), 950);
     }
 
-    // Smooth optimistic update on both History row and KPI card
+    // Optimistic update on both History row and KPI card
     setData((prev) => ({
       ...prev,
       kpis: {
@@ -346,11 +367,10 @@ export default function DashboardPage() {
       } else {
         setToast(null);
       }
-      // Silent background sync for chart series without clearing table
+      // Silent background sync for chart, stacked bar & distribution without clearing table
       fetchSummary(undefined, { force: true, includeHistory: false });
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memperbarui status.');
-      // Rollback optimistic changes
       setData((prev) => ({
         ...prev,
         kpis: {
@@ -367,12 +387,12 @@ export default function DashboardPage() {
     }
   };
 
-  const { kpis, buckets, topLetters, history } = data;
+  const { kpis, buckets, programBreakdown, distribution, history, rangeLabel } = data;
   const pPct = kpis.total ? Math.round((kpis.penawaran / kpis.total) * 100) : 0;
   const lPct = kpis.total ? 100 - pPct : 0;
   const wonPct = kpis.total ? Math.round((kpis.won / kpis.total) * 100) : 0;
-  const maxRankCount = topLetters[0]?.count || 1;
-  const activeRangeDesc = RANGE_TABS.find((t) => t.id === range)?.desc || '';
+  const maxProgTotal = programBreakdown[0]?.total || 1;
+  const activeRangeDesc = rangeLabel || RANGE_TABS.find((t) => t.id === range)?.fallbackDesc || '';
   const showFrom = history.total ? (history.page - 1) * 10 + 1 : 0;
   const showTo = Math.min(history.total, history.page * 10);
 
@@ -482,9 +502,9 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Global Period Tabs with Motion sliding pill */}
+        {/* Global Quick Date Filter Bar (Auto-syncs KPIs, Chart, Stacked Bar, Distribution & Detail Table) */}
         <section className={`${styles.toolbarRow} ${styles.stagger}`} style={{ '--stagger-i': 0 }}>
-          <div className={styles.segmented} role="tablist" aria-label="Rentang Traffic">
+          <div className={styles.segmented} role="tablist" aria-label="Filter Tanggal Global">
             {RANGE_TABS.map((t) => {
               const isActive = range === t.id;
               return (
@@ -493,7 +513,7 @@ export default function DashboardPage() {
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setRange(t.id)}
+                  onClick={() => handleRangeChange(t.id)}
                   onMouseEnter={() => prefetchRange(t.id)}
                   onFocus={() => prefetchRange(t.id)}
                   className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
@@ -510,7 +530,7 @@ export default function DashboardPage() {
               );
             })}
           </div>
-          <span className={styles.mutedText}>{activeRangeDesc}</span>
+          <span className={styles.rangeBadge}>{activeRangeDesc}</span>
         </section>
 
         {/* 4 KPI Cards (MagicBento + Uniform Sparklines) */}
@@ -535,7 +555,7 @@ export default function DashboardPage() {
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-penawaran)' }}>{pPct}%</span>
             </div>
             <KpiSparkline values={sparkPenawaran} colorVar="--c-penawaran" gradientId="kpi-penawaran" />
-            <div className={styles.kpiSub}>8 template offering</div>
+            <div className={styles.kpiSub}>9 template offering</div>
           </MagicBentoCard>
 
           <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 3 }}>
@@ -548,7 +568,7 @@ export default function DashboardPage() {
               <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--c-loc)' }}>{lPct}%</span>
             </div>
             <KpiSparkline values={sparkLoc} colorVar="--c-loc" gradientId="kpi-loc" />
-            <div className={styles.kpiSub}>9 program LoC</div>
+            <div className={styles.kpiSub}>10 program LoC</div>
           </MagicBentoCard>
 
           <MagicBentoCard hoverLift className={styles.stagger} style={{ '--stagger-i': 4 }}>
@@ -573,118 +593,302 @@ export default function DashboardPage() {
           isTransitioning={isChartTransitioning}
         />
 
-        {/* Most Used Features + Top Jenis Surat */}
-        <section className={styles.splitGrid}>
-          <MagicBentoCard className={styles.stagger} style={{ '--stagger-i': 6 }}>
-            <h2 className={styles.sectionTitle}>Most Used Features</h2>
-            <p className={styles.mutedText}>100% Stacked Comparison: Penawaran vs LoC</p>
-
-            <div style={{ marginTop: '1rem' }}>
-              <div className={styles.stackedTrack}>
-                <div style={{ width: `${kpis.total ? pPct : 50}%`, background: 'var(--c-penawaran)', transition: 'width 0.3s ease' }} />
-                <div style={{ width: `${kpis.total ? lPct : 50}%`, background: 'var(--c-loc)', transition: 'width 0.3s ease' }} />
-              </div>
-
-              <div className={styles.featureList}>
-                <div className={styles.featureItem}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                    <span style={{ width: 12, height: 12, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
-                    <div>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Surat Penawaran</div>
-                      <div className={styles.mutedText}>Offering Programs</div>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{kpis.penawaran}</div>
-                    <div className={styles.mutedText}>{pPct}% dari total</div>
-                  </div>
-                </div>
-
-                <div className={styles.featureItem}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                    <span style={{ width: 12, height: 12, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
-                    <div>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Surat LoC</div>
-                      <div className={styles.mutedText}>Letter of Commitment</div>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{kpis.loc}</div>
-                    <div className={styles.mutedText}>{lPct}% dari total</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </MagicBentoCard>
-
-          <MagicBentoCard className={styles.stagger} style={{ '--stagger-i': 7 }}>
-            <div className={styles.toolbarRow}>
-              <div>
-                <h2 className={styles.sectionTitle}>Top Jenis Surat yang Didownload</h2>
-                <p className={styles.mutedText}>Peringkat berdasarkan (kategori, program)</p>
-              </div>
-              <span className={`${styles.kpiPill} mb-tile`}>Top 6</span>
+        {/* Horizontal Stacked Bar Chart: Distribusi Program yang Diunduh */}
+        <MagicBentoCard as="section" className={styles.stagger} style={{ '--stagger-i': 6 }}>
+          <div className={styles.toolbarRow}>
+            <div>
+              <h2 className={styles.sectionTitle}>Distribusi Program yang Diunduh</h2>
+              <p className={styles.mutedText}>
+                {stackMode === 'category'
+                  ? 'Perbandingan unduhan Surat Penawaran vs Surat LoC per program (diurutkan dari tertinggi)'
+                  : 'Perbandingan status Closed Won vs Belum Won per program (diurutkan dari tertinggi)'}
+              </p>
             </div>
 
-            <div className={styles.rankList}>
-              {topLetters.length === 0 ? (
-                <div className={styles.mutedText} style={{ padding: '1.75rem 0', textAlign: 'center' }}>
-                  Belum ada data pada periode ini.
-                </div>
+            <div className={styles.segmentedSurface} role="tablist" aria-label="Mode Stacked Bar Program">
+              {[
+                { id: 'category', label: 'Penawaran vs LoC' },
+                { id: 'won', label: 'Won vs Belum Won' },
+              ].map((mode) => {
+                const isActive = stackMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setStackMode(mode.id)}
+                    className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
+                  >
+                    {isActive && (
+                      <m.span
+                        layoutId="programStackModePill"
+                        className={styles.tabPillBg}
+                        transition={SMOOTH_TAB_TRANSITION}
+                      />
+                    )}
+                    <span className={styles.tabBtnLabel}>{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.stackedLegendRow}>
+            <div className={styles.stackedLegendItems}>
+              {stackMode === 'category' ? (
+                <>
+                  <span className={styles.stackedLegendItem}>
+                    <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-penawaran)', display: 'inline-block' }} />
+                    Surat Penawaran
+                  </span>
+                  <span className={styles.stackedLegendItem}>
+                    <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'var(--c-loc)', display: 'inline-block' }} />
+                    Surat LoC
+                  </span>
+                </>
               ) : (
-                topLetters.map((item, idx) => {
-                  const pct = Math.round((item.count / maxRankCount) * 100);
-                  const isPenawaran = item.category === 'penawaran';
-                  const colorVar = isPenawaran ? 'var(--c-penawaran)' : 'var(--c-loc)';
-                  return (
-                    <div key={`${item.category}::${item.type}`}>
-                      <div className={styles.rankHeader}>
-                        <div className={styles.rankLeft}>
-                          <span className={styles.mutedText} style={{ width: 20 }}>#{idx + 1}</span>
-                          <span
-                            style={{
-                              padding: '0.1rem 0.45rem',
-                              borderRadius: 6,
-                              fontSize: '0.72rem',
-                              fontWeight: 600,
-                              border: `1px solid ${colorVar}`,
-                              color: colorVar,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isPenawaran ? 'Penawaran' : 'LoC'}
-                          </span>
-                          <span className={styles.rankName}>{item.name}</span>
-                        </div>
-                        <strong style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{item.count}</strong>
-                      </div>
-                      <div className={styles.rankBarTrack}>
-                        <div style={{ width: `${pct}%`, height: '100%', background: colorVar, borderRadius: 9999, transition: 'width 0.3s ease' }} />
-                      </div>
-                    </div>
-                  );
-                })
+                <>
+                  <span className={styles.stackedLegendItem}>
+                    <span style={{ width: 10, height: 10, borderRadius: '9999px', background: 'var(--c-won)', display: 'inline-block' }} />
+                    Closed Won
+                  </span>
+                  <span className={styles.stackedLegendItem}>
+                    <span style={{ width: 10, height: 10, borderRadius: '2px', background: 'rgba(148, 163, 184, 0.45)', display: 'inline-block' }} />
+                    Belum Won
+                  </span>
+                </>
               )}
             </div>
-          </MagicBentoCard>
-        </section>
+            <span className={styles.mutedText}>
+              {programBreakdown.length} program aktif · Total {kpis.total} unduhan
+            </span>
+          </div>
 
-        {/* Download History Table */}
+          <div className={styles.stackedList}>
+            {programBreakdown.length === 0 ? (
+              <div className={styles.emptyWell}>
+                {isLoading ? 'Memuat distribusi program...' : 'Belum ada program yang diunduh pada periode ini.'}
+              </div>
+            ) : (
+              programBreakdown.map((item, idx) => {
+                const barWidthPct = Math.max(8, Math.round((item.total / maxProgTotal) * 100));
+                const shareOfTotal = kpis.total ? Math.round((item.total / kpis.total) * 100) : 0;
+                const seg1Val = stackMode === 'category' ? item.penawaran : item.won;
+                const seg2Val = stackMode === 'category' ? item.loc : item.pending;
+                const seg1Pct = item.total ? Math.round((seg1Val / item.total) * 100) : 0;
+                const seg2Pct = 100 - seg1Pct;
+                const seg1Label = stackMode === 'category' ? 'Surat Penawaran' : 'Closed Won';
+                const seg2Label = stackMode === 'category' ? 'Surat LoC' : 'Belum Won';
+
+                return (
+                  <div key={item.key} className={styles.stackedRow}>
+                    <div className={styles.stackedLabelWrap}>
+                      <span className={styles.stackedRank}>#{idx + 1}</span>
+                      <span className={styles.stackedProgramName} title={item.name}>
+                        {item.name}
+                      </span>
+                    </div>
+
+                    <div className={styles.stackedBarWell}>
+                      <div className={styles.stackedBarInner} style={{ width: `${barWidthPct}%` }}>
+                        {seg1Val > 0 && (
+                          <div
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegPenawaran : styles.stackedSegWon}`}
+                            style={{ width: `${seg1Pct}%` }}
+                            title={`${item.name} — ${seg1Label}: ${seg1Val} (${seg1Pct}%)`}
+                          >
+                            {seg1Pct >= 20 ? seg1Val : ''}
+                          </div>
+                        )}
+                        {seg2Val > 0 && (
+                          <div
+                            className={`${styles.stackedSeg} ${stackMode === 'category' ? styles.stackedSegLoc : styles.stackedSegPending}`}
+                            style={{ width: `${seg2Pct}%` }}
+                            title={`${item.name} — ${seg2Label}: ${seg2Val} (${seg2Pct}%)`}
+                          >
+                            {seg2Pct >= 20 ? seg2Val : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={styles.stackedTotalCell}>
+                      <span className={styles.stackedTotalNum}>{item.total}</span>
+                      <span className={styles.stackedTotalPct}>({shareOfTotal}%)</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </MagicBentoCard>
+
+        {/* Rincian Distribusi — Tabel Ringkasan */}
+        <MagicBentoCard as="section" className={styles.stagger} style={{ '--stagger-i': 7 }}>
+          <div className={styles.toolbarRow}>
+            <div>
+              <h2 className={styles.sectionTitle}>Rincian Distribusi Surat</h2>
+              <p className={styles.mutedText}>
+                Ringkasan jumlah surat, porsi, dan konversi Closed Won sesuai periode tanggal aktif
+              </p>
+            </div>
+
+            <div className={styles.segmentedSurface} role="tablist" aria-label="Tab Rincian Distribusi">
+              {[
+                { id: 'program', label: 'Per Kategori Program' },
+                { id: 'company', label: 'Per Instansi Tujuan' },
+              ].map((tab) => {
+                const isActive = distTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setDistTab(tab.id)}
+                    className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
+                  >
+                    {isActive && (
+                      <m.span
+                        layoutId="distSummaryTabPill"
+                        className={styles.tabPillBg}
+                        transition={SMOOTH_TAB_TRANSITION}
+                      />
+                    )}
+                    <span className={styles.tabBtnLabel}>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.tableWrap}>
+            {distTab === 'program' ? (
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Kategori / Program</th>
+                    <th style={{ textAlign: 'right' }}>Jumlah Surat</th>
+                    <th style={{ textAlign: 'right' }}>Closed Won</th>
+                    <th style={{ textAlign: 'right' }}>Conv. Rate</th>
+                    <th style={{ width: '175px' }}>Porsi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {distribution.byProgram.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: '1.75rem 1rem', color: 'var(--revou-muted)' }}>
+                        {isLoading ? 'Memuat ringkasan distribusi...' : 'Belum ada data distribusi pada periode ini.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    distribution.byProgram.map((item) => {
+                      const isPenawaran = item.category === 'penawaran';
+                      const sharePct = kpis.total ? Math.round((item.count / kpis.total) * 100) : 0;
+                      const colorVar = isPenawaran ? 'var(--c-penawaran)' : 'var(--c-loc)';
+                      return (
+                        <tr key={`${item.category}::${item.type}`}>
+                          <td style={{ fontWeight: 600 }}>
+                            <span
+                              className={`${styles.distTypePill} ${isPenawaran ? styles.distTypePenawaran : styles.distTypeLoc}`}
+                            >
+                              {isPenawaran ? 'Penawaran' : 'LoC'}
+                            </span>
+                            {item.name}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                            {item.count}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--c-won)', fontVariantNumeric: 'tabular-nums' }}>
+                            {item.won}
+                          </td>
+                          <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            {item.convRate}%
+                          </td>
+                          <td>
+                            <div className={styles.distShareCell}>
+                              <div className={styles.distShareTrack}>
+                                <div
+                                  style={{
+                                    width: `${sharePct}%`,
+                                    height: '100%',
+                                    background: colorVar,
+                                    borderRadius: 9999,
+                                    transition: 'width 0.3s ease',
+                                  }}
+                                />
+                              </div>
+                              <span className={styles.distShareVal}>{sharePct}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            ) : (
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Instansi / Perusahaan Tujuan</th>
+                    <th style={{ textAlign: 'right' }}>Penawaran</th>
+                    <th style={{ textAlign: 'right' }}>LoC</th>
+                    <th style={{ textAlign: 'right' }}>Total Surat</th>
+                    <th style={{ textAlign: 'right' }}>Closed Won</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {distribution.byCompany.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: '1.75rem 1rem', color: 'var(--revou-muted)' }}>
+                        {isLoading ? 'Memuat ringkasan instansi...' : 'Belum ada data instansi pada periode ini.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    distribution.byCompany.map((item) => (
+                      <tr key={item.companyName.toLowerCase()}>
+                        <td style={{ fontWeight: 600 }}>{item.companyName}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--c-penawaran)', fontVariantNumeric: 'tabular-nums' }}>
+                          {item.penawaran}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--c-loc)', fontVariantNumeric: 'tabular-nums' }}>
+                          {item.loc}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                          {item.total}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--c-won)', fontVariantNumeric: 'tabular-nums' }}>
+                          {item.won}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </MagicBentoCard>
+
+        {/* Tabel Detail Daftar Surat (Otomatis sinkron dengan Filter Tanggal Global) */}
         <MagicBentoCard as="section" className={styles.stagger} style={{ '--stagger-i': 8 }}>
           <div className={styles.toolbarRow}>
             <div>
-              <h2 className={styles.sectionTitle}>History Surat yang Didownload</h2>
-              <p className={styles.mutedText}>10 unduhan per halaman — klik bookmark untuk menandai deal Closed Won</p>
+              <h2 className={styles.sectionTitle}>Daftar Detail Surat</h2>
+              <p className={styles.mutedText}>
+                Otomatis mengikuti Filter Tanggal Global · 10 surat per halaman — klik status untuk toggle Closed Won
+              </p>
             </div>
 
             <div className={styles.historyFilters}>
               <input
                 type="search"
                 className={styles.searchInput}
-                placeholder="Cari perusahaan / jenis surat..."
+                placeholder="Cari penerima / program..."
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
-                aria-label="Cari history unduhan"
+                aria-label="Cari daftar surat"
               />
               <select
                 className={styles.selectInput}
@@ -712,20 +916,6 @@ export default function DashboardPage() {
                 <option value="won">Closed Won</option>
                 <option value="pending">Belum Won</option>
               </select>
-              <select
-                className={styles.selectInput}
-                value={historyPeriod}
-                onChange={(e) => {
-                  setHistoryPeriod(e.target.value);
-                  setHistoryPage(1);
-                }}
-                aria-label="Filter Periode"
-              >
-                <option value="all">Semua Waktu</option>
-                <option value="daily">Hari Ini</option>
-                <option value="weekly">7 Hari Terakhir</option>
-                <option value="monthly">30 Hari Terakhir</option>
-              </select>
             </div>
           </div>
 
@@ -733,18 +923,17 @@ export default function DashboardPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Waktu (WIB)</th>
-                  <th>Perusahaan / Institusi</th>
-                  <th>Kategori</th>
-                  <th>Jenis Surat / Program</th>
-                  <th style={{ textAlign: 'right' }}>Closed Won</th>
+                  <th>Tanggal Dibuat</th>
+                  <th>Nama Penerima / Lead</th>
+                  <th>Tujuan / Kategori</th>
+                  <th style={{ textAlign: 'right' }}>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {history.rows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--revou-muted)' }}>
-                      {isLoading ? 'Memuat riwayat unduhan...' : 'Belum ada riwayat unduhan yang cocok.'}
+                    <td colSpan={4} style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--revou-muted)' }}>
+                      {isLoading ? 'Memuat daftar surat...' : 'Belum ada surat yang cocok pada periode ini.'}
                     </td>
                   </tr>
                 ) : (
@@ -758,20 +947,22 @@ export default function DashboardPage() {
                         </td>
                         <td style={{ fontWeight: 600 }}>{row.companyName}</td>
                         <td>
-                          <span className={styles.catBadge}>
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: isPenawaran ? '9999px' : '2px',
-                                background: colorVar,
-                                display: 'inline-block',
-                              }}
-                            />
-                            {isPenawaran ? 'Penawaran' : 'LoC'}
-                          </span>
+                          <div className={styles.detailTargetWrap}>
+                            <span className={styles.catBadge}>
+                              <span
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: isPenawaran ? '9999px' : '2px',
+                                  background: colorVar,
+                                  display: 'inline-block',
+                                }}
+                              />
+                              {isPenawaran ? 'Penawaran' : 'LoC'}
+                            </span>
+                            <span style={{ color: 'var(--revou-muted)' }}>{row.programName}</span>
+                          </div>
                         </td>
-                        <td style={{ color: 'var(--revou-muted)' }}>{row.programName}</td>
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                           <m.button
                             type="button"
@@ -818,7 +1009,7 @@ export default function DashboardPage() {
 
           <div className={styles.pagination}>
             <div>
-              Menampilkan {showFrom}–{showTo} dari {history.total} unduhan
+              Menampilkan {showFrom}–{showTo} dari {history.total} surat
             </div>
             <div className={styles.pageBtns}>
               <button
